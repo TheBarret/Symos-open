@@ -5,8 +5,9 @@
 #include <core/klog.h>
 #include <core/cmd.h>
 #include <core/ext.h>
-#include <core/services/loop.h>
 #include <ext/tools/memtest.h>
+#include <ext/tools/vheap.h>
+#include <ext/tools/kts.h>
 
 // codebase: 0.3.0
 
@@ -16,6 +17,8 @@ SYM_COMMAND(memtest, "", "Perform Memory test", cmd_memtest_fn);
 /* loop.h */
 SYM_COMMAND(kts, "", "Display kernel thread status", cmd_loop_info_fn);
 
+/* vheap.h */
+SYM_COMMAND(vheap, "", "Display heap status", cmd_heapmap_fn);
 
 /* extension greeter */
 static int tools_ext_init(void) { return 0; }
