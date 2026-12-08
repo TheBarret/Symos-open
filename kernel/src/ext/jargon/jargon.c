@@ -13,8 +13,8 @@
 
 /* Jargon a 'Lorem Ipsum' for consoles, serves no practical function other then a digital cosmetic prop. */
 
-#define JARGON_PERIOD_MS    700
-#define JARGON_JITTER_MS    200
+#define JARGON_PERIOD_MS    500
+#define JARGON_JITTER_MS    500
 
 #define N(a) (sizeof (a) / sizeof (a)[0])
 
@@ -43,35 +43,34 @@ static const char *vmm_targets[] = {
     "hhdm", "directmap", "guard-page",
 };
 static const char *vmm_verbs[] = {
-    "flushing", "walking", "remapping", "unmapping", "syncing",
+    "flushing", "remapping", "unmapping", "syncing",
     "splitting", "merging",
 };
 
 /* scheduler / timer */
 static const char *sched_targets[] = {
-    "runqueue", "timeslice", "hrtimer", "expiry", "wakeup", "idle",
-    "load-avg", "defer-queue", "softirq",
+    "runqueue", "timeslice", "timer", "expiry", "wakeup", "idle",
+    "load", "defer",
 };
 static const char *sched_verbs[] = {
-    "rescheduling", "preempting", "deferring", "rebalancing", "ticking",
+    "rescheduling", "preempting", "deferring", "rebalancing",
 };
 
 /* vfs / io */
 static const char *vfs_targets[] = {
-    "inode", "dentry", "superblock", "journal", "writeback", "ring",
-    "completion", "dma-buf",
+    "inode", "dentry", "superblock", "journal", "writeback",
+    "completion", "dma",
 };
 static const char *vfs_verbs[] = {
-    "flushing", "syncing", "committing", "reaping", "revalidating",
+    "flushing", "syncing", "committing", "revalidating",
 };
 
 /* irq / device */
 static const char *irq_targets[] = {
-    "vector", "eoi", "softirq", "nmi", "affinity", "msix", "doorbell",
-    "scatter-gather",
+    "vector", "eoi", "softirq", "nmi", "affinity", "mux",
 };
 static const char *irq_verbs[] = {
-    "masking", "coalescing", "dispatching", "acking",
+    "masking", "coalescing", "dispatching",
 };
 
 /* status */
