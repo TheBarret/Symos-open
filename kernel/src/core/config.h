@@ -130,9 +130,16 @@ enum ext_prio {
 /* Rnd settings
  * Ref: src/lib/random.h
  */
-#define RND_RING_SIZE   1024u         /* ring bytes */
-#define RND_SEED        0xFF00u      /* xorshift non-zero base seed */
-#define RND_SEED_ALT    0x00FFu      /* xorshift non-zero base seed fallback */
+#define RND_RING_SIZE   32u         /* ring bytes */
+#define RND_SEED        0xAB38u      /* xorshift non-zero base seed */
+#define RND_SEED_ALT    0x25EFu      /* xorshift non-zero base seed fallback */
+
+/* Hash settings
+ * Ref: src/lib/hash.h
+ */
+#define HASH_RING_SIZE      128u         /* ring bytes */
+#define HASH_SEED_FALLBACK  0x9E3779B97F4A7C15ull
+#define HASH_FOLD           0x100000001B3ull
 
 /* Fail at build */
 _Static_assert((PMM_PAGE_SIZE  & (PMM_PAGE_SIZE  - 1)) == 0, "config.h: PMM_PAGE_SIZE must be a power of two");
