@@ -4,11 +4,13 @@
 #include <lib/mem.h>
 #include <lib/string.h>
 #include <core/arch/heap.h>
+#include <core/dev/timer.h>
 #include <core/dev/console.h>
 #include <core/dev/vfs.h>
 #include <core/klog.h>
 #include <core/kprintf.h>
 #include <flanterm.h>
+#include <core/services/loop.h>
 #include <ext/fbcon/fbcon.h>
 #include <ext/fbcon/tui.h>
 
@@ -217,6 +219,64 @@ static void redraw(void) {
     paint();
 }
 
+/* timed updates (uses loop.h and timer.h) */
+
+static bool uptime_task_added;
+
+static void draw_uptime_border(void) {
+    if (!active || fbcon_get_term() == NULL) return;
+
+    uint32_t fx = side_w + 1;
+    uint32_t fw = cols - side_w - 1;
+    if (fw < 14 || rows < 5) return;
+
+    uint64_t total_sec = uptime_ms() / 1000ULL;
+    uint64_t hrs = total_sec / 3600ULL;
+    uint64_t mins = (total_sec % 3600ULL) / 60ULL;
+    uint64_t secs = total_sec % 60ULL;
+
+    char cap[24];
+    /* Format: " up HH:MM:SS " */
+    size_t pos = 0;
+    const char *prefix = " uptime ";
+    for (size_t i = 0; prefix[i]; i++) cap[pos++] = prefix[i];
+
+    /* Simple 2+ digit hours, 2-digit mins/secs without bloat */
+    if (hrs >= 100) {
+        cap[pos++] = (char)('0' + ((hrs / 100) % 10));
+    }
+    cap[pos++] = (char)('0' + ((hrs / 10) % 10));
+    cap[pos++] = (char)('0' + (hrs % 10));
+    cap[pos++] = ':';
+    cap[pos++] = (char)('0' + ((mins / 10) % 10));
+    cap[pos++] = (char)('0' + (mins % 10));
+    cap[pos++] = ':';
+    cap[pos++] = (char)('0' + ((secs / 10) % 10));
+    cap[pos++] = (char)('0' + (secs % 10));
+    cap[pos++] = ' ';
+    cap[pos] = '\0';
+
+    uint32_t max_cap = fw - 4;
+    if (pos > max_cap) return;
+
+    uint32_t start_x = fx + fw - 2 - (uint32_t)pos; /* right-aligned on top border */
+    fbcon_fg_reset();
+    for (uint32_t i = 0; i < (uint32_t)pos; i++) {
+        char ch[2] = { cap[i], '\0' };
+        at(start_x + i, 0, ch);
+    }
+
+    fbcon_cursor_set(pane_x + (col < pane_w ? col : pane_w - 1), rows - 2);
+    fbcon_flush();
+}
+
+static uint32_t tui_uptime_run(void *ctx, uint32_t budget) {
+    (void)ctx;
+    (void)budget;
+    draw_uptime_border();
+    return 1;
+}
+
 /* init */
 
 int tui_init(void) {
@@ -243,6 +303,7 @@ int tui_init(void) {
     redraw();
 
     if (console_register(&tui_sink) != CONSOLE_OK) {  /* also replays boot history */
+        klog_error("console_register() failed, tui_sink is not subscribed!\n");
         fbcon_autoflush(true);
         fbcon_clear();
         kfree(out);
@@ -250,6 +311,21 @@ int tui_init(void) {
     }
     fbcon_set_muted(true);
     active = true;
+    /* prepare task for loop.h */
+    if (!uptime_task_added) {
+        static struct task t_uptime;
+        t_uptime = (struct task){
+            .name = "TCONSOLE",
+            .run = tui_uptime_run,
+            .ctx = NULL,
+            .budget = 16,   // slice budget
+            .period = 50,   // 50ms interval
+            .limit_ticks = 0,
+        };
+        if (loop_add(&t_uptime)) { uptime_task_added = true; }
+    }
+    draw_uptime_border();
+
     klog_info("Loading TUI console...\n");
     return 0;
 }
