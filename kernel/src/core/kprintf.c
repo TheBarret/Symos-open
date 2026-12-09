@@ -7,7 +7,7 @@
 #include <core/dev/console.h>
 #include <core/kprintf.h>
 
-/* codebase: 0.1.2 */
+/* codebase: 0.3.0 */
 
 /* The formatter produces characters one at a time into an "emit" callback,
  * so the same code feeds both the consoles and string buffers. */
@@ -166,12 +166,18 @@ void kvformat(kemit_fn emit, void *ctx, const char *fmt, va_list ap) {
         case 'i': {
             long long v;
             switch (len) {
-            case LEN_LL:
-            case LEN_L:
-            case LEN_Z: v = va_arg(ap, long long);          break;
-            case LEN_H: v = (short)va_arg(ap, int);          break;
-            default:    v = va_arg(ap, int);                 break;
+            //case LEN_LL:
+            //case LEN_L:
+            //case LEN_Z: v = va_arg(ap, long long);          break;
+            //case LEN_H: v = (short)va_arg(ap, int);          break;
+            //default:    v = va_arg(ap, int);                 break;
+            case LEN_LL: v = va_arg(ap, long long); break;
+            case LEN_L:  v = va_arg(ap, long);      break;
+            case LEN_Z:  v = (long long)va_arg(ap, ptrdiff_t); break; /* or ssize_t */
+            case LEN_H:  v = (short)va_arg(ap, int);          break;
+            default:     v = va_arg(ap, int);                 break;
             }
+
             bool neg = v < 0;
             unsigned long long u =
                 neg ? 0ULL - (unsigned long long)v : (unsigned long long)v;
