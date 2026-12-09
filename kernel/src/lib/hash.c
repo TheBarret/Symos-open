@@ -4,6 +4,7 @@
 #include <lib/mem.h>
 #include <lib/hash.h>
 #include <lib/random.h>
+#include <core/version.h>
 
 /* codebase: 0.3.0 */
 
