@@ -9,6 +9,7 @@
 #include <core/kprintf.h>
 #include <core/services/loop.h>
 
+/* codebase: 0.3.0 */
 static struct task *g_tasks[LOOP_MAX_TASKS];
 static uint32_t g_count;
 static volatile uint32_t g_ready;     /* written by ISRs: atomics only */
@@ -114,12 +115,12 @@ void loop_display_status(void) {
     kprintf("  Load     : %lu.%02lu%%\n", (unsigned long)(load_bp / 100), (unsigned long)(load_bp % 100));
 
     kprintf("TASK         | BUDGET   | PERIOD   | LIMIT    | RUNS       | SLICES\n");
-    kprintf("-------------|----------|----------|----------|------------|---------\n");
+    kprintf("─────────────┼──────────┼──────────┼──────────┼────────────┼────────────\n");
     for (uint32_t i = 0; i < g_count; i++) {
         struct task *t = g_tasks[i];
         char tmp_runs[32];
         ticks_format(tmp_runs, sizeof(tmp_runs), (unsigned long)t->runs, NULL);
-        kprintf("%-8s %10u %10u %10u %10s %10lu\n",
+        kprintf("%-8s %10u %10u %14u %12s %10lu\n",
                 t->name,
                 (unsigned)t->budget,
                 (unsigned)t->period,
@@ -127,10 +128,4 @@ void loop_display_status(void) {
                 tmp_runs,
                 (unsigned long)t->slow);
     }
-}
-
-int cmd_loop_info_fn(const struct cmd_args *a) {
-    (void)a;
-    loop_display_status();
-    return CMD_OK;
 }
