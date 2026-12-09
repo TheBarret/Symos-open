@@ -1,6 +1,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <lib/random.h>
+#include <lib/hash.h>
 #include <core/version.h>
 #include <core/arch/cpu.h>
 #include <core/dev/keyboard.h>
@@ -95,12 +96,16 @@ void machine_begin(void) {
     log_write(" VFS_NAME_MAX    : %u\n", (unsigned)VFS_NAME_MAX);
     log_write(" LOOP_MAX_TASKS  : %u\n", (unsigned)LOOP_MAX_TASKS);
     rnd_init(RND_SEED);         // random.h init
-    log_write("random.h\n");
+    log_write("random.h (non-cryptographic, pseudo)\n");
+    log_write(" ring            : %u bytes\n", (unsigned)RND_RING_SIZE);
     log_write(" seed            : %u\n", (unsigned)RND_SEED);
-    log_write(" ring            : %u\n", (unsigned)RND_RING_SIZE);
-    uint16_t r_val = rnd_next();
-    log_write(" warm-up         : %u\n", (unsigned)r_val);
-
+    uint16_t r_val16 = rnd_next();
+    log_write(" warm-up         : %u, 16bits\n", (unsigned)r_val16);
+    hash_init();            // hash.h init
+    log_write("hash.h (non-cryptographic, pseudo)\n");
+    log_write(" ring            : %u bytes\n", (unsigned)HASH_RING_SIZE);
+    uint64_t r_val64 = hash_next();
+    log_write(" warm-up         : %llu, 64bits\n", (unsigned long long)r_val64);
     ext_init_all();             // extension dispatcher
     cmd_selfcheck();            // command table, self-test
     klog_info("Loading complete, ext=%zu, commands=%zu\n", ext_count(), cmd_count());
