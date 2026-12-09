@@ -13,8 +13,8 @@
 
 /* Jargon a 'Lorem Ipsum' for consoles, serves no practical function other then a digital cosmetic prop. */
 
-#define JARGON_PERIOD_MS    500
-#define JARGON_JITTER_MS    500
+#define JARGON_PERIOD_MS    700
+#define JARGON_JITTER_MS    200
 
 #define N(a) (sizeof (a) / sizeof (a)[0])
 
@@ -25,36 +25,16 @@ static int      task_id = -1;
 enum subsystem { SYS_ALLOC, SYS_VMM, SYS_SCHED, SYS_VFS, SYS_IRQ };
 
 /* slab / page allocator */
-static const char *alloc_targets[] = {
-    "kmalloc-64", "kmalloc-256", "kmalloc-4k", "page-alloc", "slab",
-    "high-order", "dma-pool", "vmap-area", "percpu",
-};
-static const char *alloc_verbs[] = {
-    "reclaiming", "coalescing", "splitting", "draining", "shrinking",
-    "compacting", "watermark", "freelist", "trimming",
-};
-//static const char *alloc_status[] = {
-//    "nominal", "fragmented", "watermark-low", "pressure", "steady",
-//};
+static const char *alloc_targets[] = { "kmalloc","dma" };
+static const char *alloc_verbs[] = { "tasking", "coalescing", "freed", "routed" };
 
 /* paging / vmm */
-static const char *vmm_targets[] = {
-    "pgtable", "pte", "pfn", "refcount", "tlb", "shootdown",
-    "hhdm", "directmap", "guard-page",
-};
-static const char *vmm_verbs[] = {
-    "flushing", "remapping", "unmapping", "syncing",
-    "splitting", "merging",
-};
+static const char *vmm_targets[] = { "table", "refcount", "hhdm", "directmap", "guard-page" };
+static const char *vmm_verbs[] = { "flushing", "remapping", "unmapping", "syncing", "merging" };
 
 /* scheduler / timer */
-static const char *sched_targets[] = {
-    "runqueue", "timeslice", "timer", "expiry", "wakeup", "idle",
-    "load", "defer",
-};
-static const char *sched_verbs[] = {
-    "rescheduling", "preempting", "deferring", "rebalancing",
-};
+static const char *sched_targets[] = { "runqueue", "timeslice", "timer", "idle", "load", "defer" };
+static const char *sched_verbs[] = { "rescheduling", "preempting", "deferring", "rebalancing" };
 
 /* vfs / io */
 static const char *vfs_targets[] = {
@@ -95,14 +75,14 @@ static void jargon_emit(void) {
                 heap_get_stats().blocks_free);
         break;
     case SYS_VMM:
-        kprintf("[%s] vmm: %s %s ... pfn 0x%04x\n",
+        kprintf("[%s] vmm: %s %s ... 0x%04x\n",
                 st,
                 vmm_targets[r2 % N(vmm_targets)],
                 vmm_verbs  [r3 % N(vmm_verbs)],
                 (unsigned)(r3 & 0xFFFF));
         break;
     case SYS_SCHED:
-        kprintf("[%s] sched: %s %s ... jiffies %llu ... tasks %zu\n",
+        kprintf("[%s] sched: %s %s ... %llu ... %zu\n",
                 st,
                 sched_targets[r2 % N(sched_targets)],
                 sched_verbs  [r3 % N(sched_verbs)],
@@ -110,14 +90,14 @@ static void jargon_emit(void) {
                 timer_tasks_active());
         break;
     case SYS_VFS:
-        kprintf("[%s] vfs: %s %s ... uptime %llums\n",
+        kprintf("[%s] vfs: %s %s ... %llums\n",
                 st,
                 vfs_targets[r2 % N(vfs_targets)],
                 vfs_verbs  [r3 % N(vfs_verbs)],
                 (unsigned long long)uptime_ms());
         break;
     default: /* SYS_IRQ */
-        kprintf("[%s] irq: %s %s ... vec 0x%02x\n",
+        kprintf("[%s] irq: %s %s ... 0x%02x\n",
                 st,
                 irq_targets[r2 % N(irq_targets)],
                 irq_verbs  [r3 % N(irq_verbs)],
