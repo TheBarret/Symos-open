@@ -3,7 +3,7 @@
 A tiny x86/64 bootable hobby kernel, custom low-memory, single-threaded, singleton for experimenting.  
 This is a private repo for personal artifacts and modifications, subject to changes.  
 
-<img width="1286" height="863" alt="image" src="https://github.com/user-attachments/assets/c657aa06-cedb-4eb1-9205-2aa4278c56c0" />  
+<img width="1286" height="863" alt="image" src="https://github.com/user-attachments/assets/8ddedb67-60ed-4ec3-b6b7-179ccf0d80dc" />  
 
 
 ### Third-party Software Licenses
