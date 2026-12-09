@@ -48,8 +48,8 @@ static void draw_bar(const struct chunk_bar *b, size_t cols, size_t index) {
             b->size / 1024);
 
     size_t i;
-    for (i = 0; i < used_cells; i++) kprintf("═");
-    for (; i < cols; i++)            kprintf("─");
+    for (i = 0; i < used_cells; i++) kprintf("◙");
+    for (; i < cols; i++)            kprintf("○");
     kprintf("]\n");
 }
 
