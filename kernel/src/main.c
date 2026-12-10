@@ -16,6 +16,7 @@
 #include <core/dev/console.h>   // Console device, ps/2
 #include <core/dev/vfs.h>       // Virtual File System, ramfs
 #include <core/dev/timer.h>     // Clock controller
+#include <core/dev/rtc.h>     // rtc controller
 /* kernel modules */
 #include <core/kprintf.h>   // Formatted output
 #include <core/klog.h>      // Kernel logger extension (kern, info, warn, error)
@@ -28,6 +29,7 @@ void kmain(void) {
     // Limine validation logic or hang forever
     if (!boot_protocol_ok()) { cpu_halt_forever(); }
     klog_init();                // kernel logger
+    serial_init();              // serial
     gdt_init();                 // CPU tables (no heap required)
     idt_init();                 // CPU tables (no heap required)
     pmm_init();                 // memory
@@ -36,8 +38,8 @@ void kmain(void) {
     pic_init();                 // interrupts
     timer_init();               // interrupts
     cpu_sti();                  // interrupts
-    serial_init();              // serial
     vfs_init();                 // ramfs
+    rtc_init();                 // date and time
     // Stage 2 ---------------------------------------------------------------------------
     machine_begin();            // final checks and logs
     // Stage 3 ---------------------------------------------------------------------------
