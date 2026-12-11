@@ -10,10 +10,17 @@
 #include <core/services/loop.h>
 
 /* codebase: 0.3.0 */
+
 static struct task *g_tasks[LOOP_MAX_TASKS];
 static uint32_t g_count;
 static volatile uint32_t g_ready;     /* written by ISRs: atomics only */
 static uint64_t g_passes, g_halts;
+
+/* Load accounting, in TSC cycles. Only the ratio matters, so the TSC frequency is not needed.
+ * g_start_tsc: when loop_run() began. g_idle_tsc: total time spent inside idle_fn() (halted). */
+static uint64_t g_start_tsc, g_idle_tsc;
+
+static inline uint64_t tsc_now(void) { return __builtin_ia32_rdtsc(); }
 
 void loop_wake(struct task *t) {
     if (t == NULL || t->bit == 0) return;
@@ -59,6 +66,7 @@ static void run_task(struct task *t) {
 
 __attribute__((noreturn))
 void loop_run(void (*idle_fn)(void)) {
+    g_start_tsc = tsc_now();
     for (;;) {
         arm_periodic(timer_ticks());
 
@@ -70,12 +78,15 @@ void loop_run(void (*idle_fn)(void)) {
         }
         g_passes++;
 
-        /* Idle decision: check and halt with no window for a lost wakeup. */
+        /* Idle decision: check and halt with no window for a lost wakeup.
+         * Time inside idle_fn() is the only time counted as idle (this includes the ISR that
+         * ends the halt, which is tiny). With no idle_fn the loop spins and counts no idle. */
         cpu_cli();
-        if (__atomic_load_n(&g_ready, __ATOMIC_ACQUIRE) == 0) {
+        if (idle_fn != NULL && __atomic_load_n(&g_ready, __ATOMIC_ACQUIRE) == 0) {
             g_halts++;
-            if (idle_fn != NULL) idle_fn();   /* sti; hlt */
-            else cpu_sti();
+            uint64_t h0 = tsc_now();
+            idle_fn();                        /* sti; hlt */
+            g_idle_tsc += tsc_now() - h0;
         } else {
             cpu_sti();
         }
@@ -91,30 +102,36 @@ struct loop_stats loop_get_stats(void) {
 
 const struct task *loop_get_task(uint32_t index) { return (index < g_count) ? g_tasks[index] : NULL; }
 
-void loop_display_status(void) {
-    struct loop_stats r_stats = loop_get_stats();
-    //char tmp_pass[32];
-    //char tmp_halts[32];
-    //char tmp_busy[32];
-    //ticks_format(tmp_pass,  sizeof(tmp_pass),  (unsigned long)r_stats.passes, NULL);
-    //ticks_format(tmp_halts, sizeof(tmp_halts), (unsigned long)r_stats.halts,  NULL);
-    //ticks_format(tmp_busy,  sizeof(tmp_busy),  (unsigned long)busy_ticks,     NULL);
-    //kprintf("  Halts    : %s\n", tmp_halts);
-    //kprintf("  Passes   : %s\n\n", tmp_pass);
-
-    uint64_t busy_ticks = r_stats.passes - r_stats.halts;
-
-    // Calculate CPU load in basis points (0 - 10000) using integer math
-    uint64_t load_bp = 0;
-    if (r_stats.passes > 0) {
-        load_bp = (busy_ticks * 10000ULL) / r_stats.passes;
+/* Share of `total` cycles that were NOT spent halted, in basis points (0..10000). */
+static uint64_t busy_bp(uint64_t total, uint64_t idle) {
+    if (total == 0) return 0;
+    if (idle > total) idle = total;                   /* defensive */
+    uint64_t busy = total - idle;
+    while (total > UINT64_MAX / 10000ULL) {           /* keep busy * 10000 from overflowing */
+        total >>= 1;
+        busy  >>= 1;
     }
+    return busy * 10000ULL / total;
+}
+
+void loop_display_status(void) {
+    static uint64_t prev_total, prev_idle;
+
+    struct loop_stats r_stats = loop_get_stats();
+
+    uint64_t total = tsc_now() - g_start_tsc;
+    uint64_t idle  = g_idle_tsc;
+    uint64_t all_bp = busy_bp(total, idle);
+    uint64_t win_bp = busy_bp(total - prev_total, idle - prev_idle);   /* since the last call */
+    prev_total = total;
+    prev_idle  = idle;
 
     kprintf("Thread Status\n");
     kprintf("  Running  : %u\n", (unsigned)r_stats.tasks);
-    kprintf("  Load     : %lu.%02lu%%\n", (unsigned long)(load_bp / 100), (unsigned long)(load_bp % 100));
-
-    kprintf("TASK         | BUDGET   | PERIOD   | LIMIT    | RUNS       | SLICES\n");
+    kprintf("  Load     : %lu.%02lu%% (since start %lu.%02lu%%)\n",
+            (unsigned long)(all_bp / 100), (unsigned long)(all_bp % 100),
+            (unsigned long)(win_bp / 100), (unsigned long)(win_bp % 100));
+    kprintf("TASK         ┐ BUDGET   ┐ PERIOD   ┐ LIMIT    ┐ RUNS       ┐ SLICES\n");
     kprintf("─────────────┼──────────┼──────────┼──────────┼────────────┼────────────\n");
     for (uint32_t i = 0; i < g_count; i++) {
         struct task *t = g_tasks[i];
