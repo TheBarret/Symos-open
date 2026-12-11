@@ -1,3 +1,11 @@
+/* codebase: 0.3.0
+ *
+ * 0.0.1 : GRUB bootloader, headerless, monolithic kernel
+ * 0.1.0 : ported for Limine bootloader, 64bits, single-threaded with heap, cpu, interrupts, ramfs
+ * 0.2.0 : refined shell manager, modular expansion framework, services, applications
+ * 0.3.0 : added RTC driver, pci probe, network stack
+ */
+
 /* kernel core */
 #include <core/version.h>           // Master version, includes master config.h
 #include <core/arch/boot.h>         // Limine API vectors and helpers
@@ -41,9 +49,9 @@ void kmain(void) {
     vfs_init();                 // ramfs
     rtc_init();                 // date and time
     // Stage 2 ---------------------------------------------------------------------------
-    machine_begin();            // final checks and logs
+    machine_begin();            // bootstraps, loop control, logs, pci, network stack
     // Stage 3 ---------------------------------------------------------------------------
-    machine_welcome();          // bootlog toggle and greeter
+    machine_welcome();          // screen welcome
     if (!machine_can_run()) { PANIC("kmain() loop.c not initialized"); }
     loop_run(cpu_sti_hlt);      /* managed by loop.c, noreturn */
 }
