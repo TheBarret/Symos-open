@@ -46,6 +46,58 @@ static struct task g_tasks[] = {
 };
 
 /* helpers, local library preq's initializers */
+static void print_machine_info(void) {
+    const struct cpu_info *cpu_metadata;
+    uint64_t cpu_tsc_hz_v;
+    cpu_metadata = cpu_probe();
+    cpu_tsc_hz_v = cpu_tsc_hz();
+    log_write("kernel           : %s-%s [%s]\n", SYM_BOOTNAME, SYM_VERSION, SYM_VERSION_INFO);
+    log_write("machine          : %s (%s)\n", cpu_metadata->vendor, cpu_metadata->brand);
+    log_write("threads per core : %u\n", (unsigned)cpu_metadata->threads_per_core);
+    log_write("virtualised      : %s\n", cpu_is_virtualised() ? "true" : "false");
+    log_write("TSC              : %luHz (%s)\n", (unsigned long)cpu_tsc_hz_v, cpu_tsc_source_name());
+}
+static void print_config(void) {
+    if (!SYM_SHOW_CONFIG) return;
+    log_write("config.h\n");
+    log_write(" PMM_PAGE_SIZE   : %u\n", (unsigned)PMM_PAGE_SIZE);
+    log_write(" VMM_PAGE_SIZE   : %u\n", (unsigned)VMM_PAGE_SIZE);
+    log_write(" HEAP_CHUNK_SIZE : %u\n", (unsigned)HEAP_CHUNK_SIZE);
+    log_write(" HEAP_ALIGN      : %u\n", (unsigned)HEAP_ALIGN);
+    log_write(" TIMER_HZ        : %u\n", (unsigned)TIMER_HZ);
+    log_write(" PIT_FREQ        : %llu\n",(unsigned long)PIT_FREQ);
+    log_write(" TIMER_DIVISOR   : %u\n", (unsigned)timer_divisor());
+    log_write(" KBD_SPIN_LIMIT  : %u\n", (unsigned)KBD_SPIN_LIMIT);
+    log_write(" KBD_RING_SIZE   : %u\n", (unsigned)KBD_RING_SIZE);
+    log_write(" KBD_PUBLISH_MS  : %u\n", (unsigned)KBD_PUBLISH_MS);
+    log_write(" SHELL_LINE_MAX  : %u\n", (unsigned)SHELL_LINE_MAX);
+    log_write(" SHELL_ARG_MAX   : %u\n", (unsigned)SHELL_ARG_MAX);
+    log_write(" TOK_MAX         : %u\n", (unsigned)TOK_MAX);
+    log_write(" CMD_MAX_ARGS    : %u\n", (unsigned)CMD_MAX_ARGS);
+    log_write(" CONSOLE_MAX     : %u\n", (unsigned)CONSOLE_MAX);
+    log_write(" LOG_SIZE        : %u\n", (unsigned)LOG_SIZE);
+    log_write(" VFS_PATH_MAX    : %u\n", (unsigned)VFS_PATH_MAX);
+    log_write(" VFS_NAME_MAX    : %u\n", (unsigned)VFS_NAME_MAX);
+    log_write(" LOOP_MAX_TASKS  : %u\n", (unsigned)LOOP_MAX_TASKS);
+}
+
+static bool load_net_init(void) {
+    log_write("net.h: net_init()\n");
+    if (net_init()) {        /* try network stack next */
+        bool net_arp_t = net_selftest();
+        bool net_icmp_t = net_selftest_ipv4();
+        if (net_arp_t && net_icmp_t) {
+            log_write("net.h: selftest success\n");
+            return true;
+        } else {
+            log_write("net.h: selftest failed\n");
+            return false;
+        }
+    }
+    log_write("net.h: network not available\n");
+    klog_warning("net.h: network not available\n");
+    return false;
+}
 
 static void load_lib_init(void) {
     rnd_init(RND_SEED);
@@ -79,69 +131,24 @@ void machine_shutoff(void) {
     cpu_halt_forever();
 }
 
-void machine_begin(void) {
+void machine_bootstrap(void) {
     // need keyboard
     if (!kbd_init()) {
         klog_error("no PS/2 keyboard detected, halting...\n");
         cpu_halt_forever();     // no keyboard, halt.
     }
+    /* open log file */
     log_open("/kernel.log");
-    log_write("Entering kmain()\n");
-
-    /* catalog information */
-    const struct cpu_info *cpu_metadata;
-    uint64_t cpu_tsc_hz_v;
-    cpu_metadata = cpu_probe();
-    cpu_tsc_hz_v = cpu_tsc_hz();
-
-    log_write("Loading kernel   : %s %s [%s]\n", SYM_BOOTNAME, SYM_VERSION, SYM_VERSION_INFO);
-    log_write("machine          : %s (%s)\n", cpu_metadata->vendor, cpu_metadata->brand);
-    log_write("threads per core : %u\n", (unsigned)cpu_metadata->threads_per_core);
-    log_write("virtualised      : %s\n", cpu_is_virtualised() ? "true" : "false");
-    log_write("TSC              : %luHz (%s)\n", (unsigned long)cpu_tsc_hz_v, cpu_tsc_source_name());
-    if (SYM_SHOW_CONFIG) {
-        log_write("config.h\n");
-        log_write(" PMM_PAGE_SIZE   : %u\n", (unsigned)PMM_PAGE_SIZE);
-        log_write(" VMM_PAGE_SIZE   : %u\n", (unsigned)VMM_PAGE_SIZE);
-        log_write(" HEAP_CHUNK_SIZE : %u\n", (unsigned)HEAP_CHUNK_SIZE);
-        log_write(" HEAP_ALIGN      : %u\n", (unsigned)HEAP_ALIGN);
-        log_write(" TIMER_HZ        : %u\n", (unsigned)TIMER_HZ);
-        log_write(" PIT_FREQ        : %llu\n",(unsigned long)PIT_FREQ);
-        log_write(" TIMER_DIVISOR   : %u\n", (unsigned)timer_divisor());
-        log_write(" KBD_SPIN_LIMIT  : %u\n", (unsigned)KBD_SPIN_LIMIT);
-        log_write(" KBD_RING_SIZE   : %u\n", (unsigned)KBD_RING_SIZE);
-        log_write(" KBD_PUBLISH_MS  : %u\n", (unsigned)KBD_PUBLISH_MS);
-        log_write(" SHELL_LINE_MAX  : %u\n", (unsigned)SHELL_LINE_MAX);
-        log_write(" SHELL_ARG_MAX   : %u\n", (unsigned)SHELL_ARG_MAX);
-        log_write(" TOK_MAX         : %u\n", (unsigned)TOK_MAX);
-        log_write(" CMD_MAX_ARGS    : %u\n", (unsigned)CMD_MAX_ARGS);
-        log_write(" CONSOLE_MAX     : %u\n", (unsigned)CONSOLE_MAX);
-        log_write(" LOG_SIZE        : %u\n", (unsigned)LOG_SIZE);
-        log_write(" VFS_PATH_MAX    : %u\n", (unsigned)VFS_PATH_MAX);
-        log_write(" VFS_NAME_MAX    : %u\n", (unsigned)VFS_NAME_MAX);
-        log_write(" LOOP_MAX_TASKS  : %u\n", (unsigned)LOOP_MAX_TASKS);
-    }
+    print_machine_info();
+    print_config();
     /* pci discovery probe */
     log_write("pci.h: pci_discover()\n");
     if (pci_discover()) {
         pci_catalog_build();        /* analyze devices */
-        pci_catalog_report();       /* visual debug report */
-        log_write("net.h: net_init()\n");
-        if (net_init()) {        /* try network stack next */
-            bool net_arp_t = net_selftest();
-            bool net_icmp_t = net_selftest_ipv4();
-            if (net_arp_t && net_icmp_t) {
-                log_write("net.h: selftest success\n");
-                klog("• HTTP     [OK] listening on port 80...\n");
-            } else {
-                log_write("net.h: selftest failed\n");
-            }
-        } else {
-            log_write("net.h: network not available\n");
-            klog_warning("net.h: network not available\n");
-        }
+        pci_catalog_report();       /* inspection */
+        load_net_init();            /* try load network */
     }
-    load_lib_init();            // random.h, hash.h, klist.h (before extensions!)
+    load_lib_init();            // random.h, hash.h, klist.h (before extension init!)
     ext_init_all();             // extension dispatcher
     cmd_selfcheck();            // command table, self-test
     klog_info("Loading complete, ext=%zu, commands=%zu\n", ext_count(), cmd_count());
