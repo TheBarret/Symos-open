@@ -25,7 +25,7 @@ The kernel is currently a single-threaded, low-memory environment intended for Q
 
 ### Kernel console
 
-<img width="1286" height="863" alt="Symos kernel console" src="https://github.com/user-attachments/assets/d59689cc-f3c3-444c-805d-b4353d388cb0" />
+<img width="1286" height="863" alt="image" src="https://github.com/user-attachments/assets/2ad992e7-8283-45ca-87e7-24730dc8a05f" />
 
 ### System tools
 
