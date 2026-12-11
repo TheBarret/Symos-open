@@ -1,32 +1,87 @@
 # Symos-open
 
-A tiny x86/64 bootable hobby kernel, custom low-memory, single-threaded, singleton for experimenting.  
-This is a private repo for personal artifacts and modifications, subject to changes.  
+Symos-open is a small, bootable x86-64 hobby kernel for experimenting with operating-system internals. It is an intentionally evolving side project: features are added gradually, APIs and behavior may change, and there is no fixed product roadmap or compatibility promise.
 
-### Screenshots
+The project is primarily a learning and experimentation platform for low-level C and assembly code. It does not aim to replace a general-purpose operating system.
 
-<img width="1286" height="863" alt="image" src="https://github.com/user-attachments/assets/d59689cc-f3c3-444c-805d-b4353d388cb0" />
+## Current capabilities
 
-### System Tools
+- **Boot and architecture:** boots through Limine in BIOS or UEFI mode, with GDT, 256-vector IDT, PIC, LAPIC platform support, CPU/CPUID/TSC detection, and a panic/crash reporter.
+- **Memory:** Limine memory-map parsing, physical memory manager, virtual memory manager, HHDM-based physical-address access, and a custom heap.
+- **Devices:** PS/2 keyboard, PIT timer, CMOS RTC, PCI enumeration, serial console, and framebuffer console.
+- **Kernel services:** interrupt handling, kernel logging, formatted output, a cooperative task/loop scheduler, shell command dispatch, and extension initialization by priority.
+- **Ramfs:** an in-memory VFS with directories, files, handles, append/truncate behavior, seeking, unlinking, path normalization, and shell commands such as `ls`, `cd`, `cat`, `catn`, and `rm`.
+- **Networking:** PCI discovery and Intel E1000e driver support, Ethernet/ARP, IPv4, ICMP, and a small TCP implementation with an HTTP/1.0-style status and monitor endpoint.
+- **Interactive shell:** a small text shell with command lookup, typed arguments, usage reporting, command help, uptime, IRQ, memory, and system diagnostics.
+- **Experimental extensions:** frame-buffer UI, LZ4 compression commands, memory tools and heap tests, a 16-bit Pico CPU emulator, Jargon generation, and optional system applets.
 
-<img width="321" height="215" alt="image" src="https://github.com/user-attachments/assets/3ae9465f-0f21-464d-804e-b2dcaf829c0f" />
-<img width="321" height="215" alt="image" src="https://github.com/user-attachments/assets/7528bac7-1379-4c18-87fe-de848b458128" />
+## Project status
 
+Symos-open is a **hobby project maintained as one continuous open experiment**, not as a finalized product or stable distribution. The `"open"` name reflects that it is open-ended and may grow in small, independent additions over time.
 
-### Web-based System monitor
+The kernel is currently a single-threaded, low-memory environment intended for QEMU and other experimental virtualized or physical setups. It has no POSIX process model or general userspace ABI, and networking and hardware support are limited to the implementations in this repository.
 
-<img width="850" height="358" alt="image" src="https://github.com/user-attachments/assets/6040e0ea-c898-43f6-9de6-49ace3223dd9" />  
+## Screenshots
 
+### Kernel console
 
----
+<img width="1286" height="863" alt="Symos kernel console" src="https://github.com/user-attachments/assets/d59689cc-f3c3-444c-805d-b4353d388cb0" />
 
+### System tools
 
+<img width="321" height="215" alt="Symos system tool" src="https://github.com/user-attachments/assets/3ae9465f-0f21-444c-804e-b2dcaf829c0f" />
+<img width="321" height="215" alt="Symos system tool" src="https://github.com/user-attachments/assets/7528bac7-1379-4c18-87fe-de848b458128" />
 
+### Web-based system monitor
 
-### Third-party Software Licenses
+<img width="850" height="358" alt="Symos web-based system monitor" src="https://github.com/user-attachments/assets/6040e0ea-c898-43f6-9de6-49ace3223dd9" />
 
-- Lz4 compressor       : [lz4-repo](https://github.com/lz4/lz4)  
-- Limine bootloader    : [mintsuki](https://github.com/limine-bootloader/limine)   
-- Flanterm             : [mintsuki](https://github.com/mintsuki/)  
-- CC-runtimes          : [mintsuki](https://github.com/mintsuki/)  
-- Debian Console Fonts : [Debian](https://packages.debian.org/unstable/fonts/psf-unifont)  
+## Building and running
+
+The top-level Makefile builds a bootable ISO and can run it in QEMU.
+
+Install the usual GNU/Linux build tools, a C compiler, NASM, QEMU, Xorriso, Git, Make, and curl. From the repository root:
+
+```sh
+./kernel/get-deps
+make
+make run
+```
+
+Useful targets:
+
+```sh
+make run-bios       # BIOS boot
+make run-serial     # BIOS boot with serial output and no graphical window
+make run            # UEFI boot using an automatically downloaded OVMF image
+make clean
+make distclean
+```
+
+The default QEMU configuration provides 16 MiB of RAM and forwards host port `8080` to guest HTTP port `80`.
+
+Extensions are selectable at build time:
+
+```sh
+make EXTENSIONS="system memory tools" run-bios
+```
+
+Available extension directories include `fbcon`, `system`, `memory`, `lz4`, `tools`, `pico`, and `jargon`. The default extension set is defined in both Makefiles.
+
+## Source layout
+
+- `kernel/src/main.c` - kernel startup and boot sequence
+- `kernel/src/core/arch/` - CPU, GDT, IDT, memory, interrupts, boot protocol, and serial
+- `kernel/src/core/dev/` - keyboard, console, timer, RTC, PCI, and VFS
+- `kernel/src/core/network/` - E1000e, Ethernet, ARP, IPv4, ICMP, TCP, and HTTP
+- `kernel/src/core/services/` - cooperative loop, machine initialization, and logging
+- `kernel/src/ext/` - optional framebuffer, tools, compression, emulator, and application extensions
+- `kernel/src/lib/` - small freestanding memory, string, random, hash, and measurement helpers
+
+## Third-party software
+
+- [LZ4](https://github.com/lz4/lz4) - compression
+- [Limine](https://github.com/limine-bootloader/limine) - bootloader
+- [Flanterm](https://github.com/mintsuki/flanterm) - framebuffer terminal
+- [CC runtimes](https://github.com/osdev0/cc-runtime) - freestanding compiler runtime support
+- [Debian Console Fonts](https://packages.debian.org/unstable/fonts/psf-unifont) - console font resources
