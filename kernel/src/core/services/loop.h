@@ -64,6 +64,4 @@ struct loop_stats {
 struct loop_stats loop_get_stats(void);
 const struct task *loop_get_task(uint32_t index);
 void loop_display_status(void);
-int cmd_loop_info_fn(const struct cmd_args *a);
-
 #endif /* CORE_LOOP_H */
