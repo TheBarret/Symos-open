@@ -6,7 +6,7 @@
 
 /* Global version and info tag  */
 
-#define SYM_BOOTNAME        "symos"     /* boot name */
+#define SYM_BOOTNAME        "Symos"     /* boot name */
 #define SYM_VERSION         "0.3.0"     /* major.minor.revision */
 #define SYM_VERSION_INFO    "tiny"      /* additional meta-info */
 
