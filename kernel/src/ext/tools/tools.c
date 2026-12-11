@@ -7,7 +7,8 @@
 #include <core/ext.h>
 #include <ext/tools/memtest.h>
 #include <ext/tools/vheap.h>
-#include <ext/tools/kts.h>
+#include <ext/tools/ps.h>
+#include <ext/tools/pk.h>
 
 // codebase: 0.3.0
 
@@ -15,10 +16,13 @@
 SYM_COMMAND(memtest, "", "Perform Memory test", cmd_memtest_fn);
 
 /* loop.h */
-SYM_COMMAND(kts, "", "Display kernel thread status", cmd_loop_info_fn);
+SYM_COMMAND(ps, "", "Display kernel thread status", cmd_loop_info_fn);
 
 /* vheap.h */
-SYM_COMMAND(vheap, "", "Display heap status", cmd_heapmap_fn);
+SYM_COMMAND(memm, "", "Display memory extended (heap) status", cmd_heapmap_fn);
+
+/* package.h */
+SYM_COMMAND(mods, "", "Display boot modules", cmd_pkg_list);
 
 /* extension greeter */
 static int tools_ext_init(void) { return 0; }
