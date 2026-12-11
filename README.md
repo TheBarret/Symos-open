@@ -29,10 +29,12 @@ The kernel is currently a single-threaded, low-memory environment intended for Q
 
 ### System tools
 
-<img width="321" height="215" alt="Symos system tool" src="https://github.com/user-attachments/assets/3ae9465f-0f21-444c-804e-b2dcaf829c0f" />
-<img width="321" height="215" alt="Symos system tool" src="https://github.com/user-attachments/assets/7528bac7-1379-4c18-87fe-de848b458128" />
+<img width="1286" height="863" alt="Symos system tool" src="https://github.com/user-attachments/assets/7528bac7-1379-4c18-87fe-de848b458128" />
 
 ### Web-based system monitor
+
+*Caution: The kernel is not designed to be exposed on the public internet, only LAN!*  
+
 
 <img width="850" height="358" alt="Symos web-based system monitor" src="https://github.com/user-attachments/assets/6040e0ea-c898-43f6-9de6-49ace3223dd9" />
 
