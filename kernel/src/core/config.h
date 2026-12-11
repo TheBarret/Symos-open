@@ -8,7 +8,8 @@
 /* codebase: 0.3.0 */
 /* incorrect settings can result in unpredictable behaviors!  */
 
-#define SYM_USE_TCON        true   /* enhanced TUI console toggle (fbcon extension) */
+#define SYM_USE_TCON        true   /* TUI console (fbcon extension) */
+#define SYM_USE_HTTP        true   /* http (dashboard: http://localhost:8080) */
 #define SYM_SHOW_BOOTLOG    true   /* verbosity, echo bootlog */
 #define SYM_SHOW_CONFIG     false  /* verbosity, echo config.h  */
 
@@ -149,9 +150,7 @@ enum ext_prio {
  * NET_FLUSH_BUDGET caps RX frames drained per net_flush tick.
  * NET_SELFTEST_RETRIES / NET_SELFTEST_SLEEP_MS bound ARP and ICMP selftests.
  */
-#define NET_IP4(a,b,c,d) \
-    ((((uint32_t)(a) & 0xFFu) << 24) | (((uint32_t)(b) & 0xFFu) << 16) | \
-     (((uint32_t)(c) & 0xFFu) <<  8) |  ((uint32_t)(d) & 0xFFu))
+#define NET_IP4(a,b,c,d) ((((uint32_t)(a) & 0xFFu) << 24) | (((uint32_t)(b) & 0xFFu) << 16) | (((uint32_t)(c) & 0xFFu) <<  8) |  ((uint32_t)(d) & 0xFFu))
 #define NET_OUR_IP          NET_IP4(10, 0, 2, 15)   /* 10.0.2.15 */
 #define NET_GATEWAY_IP      NET_IP4(10, 0, 2, 2)    /* 10.0.2.2  */
 #define NET_MTU             1500u
@@ -201,7 +200,6 @@ _Static_assert(HEAP_ALIGN >= 8,                              "config.h: HEAP_ALI
 _Static_assert(HEAP_MIN_BLOCK_SIZE == HEAP_ALIGN,            "config.h: HEAP_MIN_BLOCK_SIZE must equal HEAP_ALIGN");
 _Static_assert(PMM_PAGE_SIZE == VMM_PAGE_SIZE,               "config.h: PMM and VMM must agree on page size");
 _Static_assert(TIMER_MAX_TASKS > 0,                          "config.h: TIMER_MAX_TASKS must be positive");
-
 _Static_assert(NET_MTU <= NET_FRAME_MAX - 14,                "config.h: NET_MTU must fit in an Ethernet frame");
 _Static_assert(NET_IP4(10, 0, 2, 15) == 0x0A00020Fu,         "config.h: NET_IP4 packing mismatch");
 _Static_assert(E1000_TX_BUF_SIZE >= NET_MTU + 14,            "config.h: TX buf must hold an MTU frame");
