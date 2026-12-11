@@ -10,7 +10,8 @@ This is a private repo for personal artifacts and modifications, subject to chan
 ### System Tools
 
 <img width="321" height="215" alt="image" src="https://github.com/user-attachments/assets/3ae9465f-0f21-464d-804e-b2dcaf829c0f" />
-<img width="321" height="215" alt="image" src="https://github.com/user-attachments/assets/c9cf78a4-001f-40de-a88e-eb94799b642d" />
+<img width="321" height="215" alt="image" src="https://github.com/user-attachments/assets/7528bac7-1379-4c18-87fe-de848b458128" />
+
 
 ### Web-based System monitor
 
