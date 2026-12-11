@@ -29,7 +29,8 @@ The kernel is currently a single-threaded, low-memory environment intended for Q
 
 ### System tools
 
-<img width="1286" height="863" alt="Symos system tool" src="https://github.com/user-attachments/assets/7528bac7-1379-4c18-87fe-de848b458128" />
+<img width="1286" height="863" alt="image" src="https://github.com/user-attachments/assets/f050b036-720f-423f-836d-374176c2146b" />
+
 
 ### Web-based system monitor
 
