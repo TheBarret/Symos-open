@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang='en'>
+<head>
+  <meta charset='utf-8'>
+  <meta name='viewport' content='width=device-width, initial-scale=1'>
+  <title>Symos Kernel</title>
+  <style>
+    :root {
+      --bg: #090c0a;
+      --panel: #101612;
+      --border: #1e2b22;
+      --text: #d8f3df;
+      --muted: #7c9684;
+      --accent: #33ff66;
+      --accent-dim: rgba(51, 255, 102, 0.14);
+      --warn: #ffb84d;
+      --err: #ff4d6d;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 14px;
+      line-height: 1.45;
+    }
+    .wrap {
+      max-width: 780px;
+      margin: 0 auto;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 14px;
+      margin-bottom: 18px;
+      border-bottom: 1px solid var(--border);
+    }
+    .title-group h1 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 600;
+      color: var(--accent);
+    }
+    .subtitle {
+      color: var(--muted);
+      font-size: 12px;
+      margin-top: 2px;
+    }
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      border: 1px solid var(--border);
+      background: var(--panel);
+    }
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--warn);
+    }
+    .badge.ok .dot { background: var(--accent); }
+    .badge.err .dot { background: var(--err); }
+    button {
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-family: inherit;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    button:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 14px;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px;
+    }
+    .card h2 {
+      margin: 0 0 10px 0;
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+    }
+    .kv {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 6px 12px;
+      align-items: baseline;
+    }
+    .k { color: var(--muted); }
+    .v {
+      text-align: right;
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+    }
+    .v.hi { color: var(--accent); }
+    .bar-wrap {
+      margin-top: 10px;
+      height: 6px;
+      background: var(--bg);
+      border-radius: 4px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+    }
+    .bar {
+      height: 100%;
+      width: 0%;
+      background: var(--accent);
+      transition: width 220ms ease;
+    }
+    .error-banner {
+      display: none;
+      margin-top: 14px;
+      padding: 10px 12px;
+      border-radius: 6px;
+      border: 1px solid rgba(255, 77, 109, 0.45);
+      background: rgba(255, 77, 109, 0.1);
+      color: #ff9eb0;
+      font-size: 13px;
+    }
+    .error-banner.visible { display: block; }
+  </style>
+</head>
+<body>
+  <div class='wrap'>
+    <header>
+      <div class='title-group'>
+        <h1 id='kernel-title'>Symbiote Kernel</h1>
+        <div class='subtitle' id='kernel-meta'>Waiting for response...</div>
+      </div>
+      <div class='controls'>
+        <div class='badge' id='conn-badge'>
+          <span class='dot'></span>
+          <span id='conn-text'>connecting</span>
+        </div>
+        <button type='button' id='toggle-btn'>Pause</button>
+      </div>
+    </header>
+    <div class='cards'>
+      <section class='card'>
+        <h2Scheduler</h2>
+        <div class='kv'>
+          <span class='k'>uptime</span>
+          <span class='v hi' id='uptime'>-</span>
+          <span class='k'>loop passes</span>
+          <span class='v' id='loop-passes'>-</span>
+          <span class='k'>loop halts</span>
+          <span class='v' id='loop-halts'>-</span>
+          <span class='k'>active tasks</span>
+          <span class='v' id='loop-tasks'>-</span>
+        </div>
+      </section>
+      <section class='card'>
+        <h2>Heap</h2>
+        <div class='kv'>
+          <span class='k'>used</span>
+          <span class='v hi' id='heap-used'>-</span>
+          <span class='k'>free</span>
+          <span class='v' id='heap-free'>-</span>
+          <span class='k'>chunks</span>
+          <span class='v' id='heap-chunks'>-</span>
+          <span class='k'>blocks</span>
+          <span class='v' id='heap-blocks'>-</span>
+        </div>
+        <div class='bar-wrap' aria-label='Heap usage'>
+          <div class='bar' id='heap-bar'></div>
+        </div>
+      </section>
+      <section class='card'>
+        <h2>Physical Memory (PMM)</h2>
+        <div class='kv'>
+          <span class='k'>free frames</span>
+          <span class='v hi' id='pmm-free'>-</span>
+          <span class='k'>total frames</span>
+          <span class='v' id='pmm-total'>-</span>
+          <span class='k'>allocated</span>
+          <span class='v' id='pmm-alloc'>-</span>
+        </div>
+        <div class='bar-wrap' aria-label='PMM frame allocation'>
+          <div class='bar' id='pmm-bar'></div>
+        </div>
+      </section>
+    </div>
+    <div class='error-banner' id='err-banner'></div>
+  </div>
+  <script>
+    const POLL_MS = 5000;
+    let paused = false;
+    let timerId = null;
+    const $ = id => document.getElementById(id);
+    function fmtBytes(n) {
+      const val = Number(n) || 0;
+      const units = ['B', 'KiB', 'MiB', 'GiB'];
+      let i = 0;
+      let cur = val;
+      while (cur >= 1024 && i < units.length - 1) {
+        cur /= 1024;
+        i++;
+      }
+      return `${cur.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
+    }
+    function fmtUptime(ms) {
+      const sec = Math.floor((Number(ms) || 0) / 1000);
+      const h = Math.floor(sec / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      const s = sec % 60;
+      if (h > 0) return `${h}h ${m}m ${s}s`;
+      if (m > 0) return `${m}m ${s}s`;
+      return `${s}s (${((Number(ms) || 0) / 1000).toFixed(1)}s)`;
+    }
+    function setStatusBadge(state, label) {
+      const badge = $('conn-badge');
+      badge.classList.remove('ok', 'err');
+      if (state) badge.classList.add(state);
+      $('conn-text').textContent = label;
+    }
+    function setError(msg) {
+      const el = $('err-banner');
+      if (!msg) {
+        el.textContent = '';
+        el.classList.remove('visible');
+      } else {
+        el.textContent = `Polling error: ${msg}`;
+        el.classList.add('visible');
+      }
+    }
+    function render(data) {
+      const kernel = data.kernel || 'Kernel';
+      const ver = data.version || '';
+      $('kernel-title').textContent = ver ? `${kernel} ${ver}` : kernel;
+      $('kernel-meta').textContent = 'Source: /status · 1s polling';
+      $('uptime').textContent = fmtUptime(data.uptime_ms);
+      $('loop-passes').textContent = String(data.loop?.passes ?? '-');
+      $('loop-halts').textContent = String(data.loop?.halts ?? '-');
+      $('loop-tasks').textContent = String(data.loop?.tasks ?? '-');
+      const hUsed = Number(data.heap?.used ?? 0);
+      const hFree = Number(data.heap?.free ?? 0);
+      const hTotal = hUsed + hFree;
+      $('heap-used').textContent = fmtBytes(hUsed);
+      $('heap-free').textContent = fmtBytes(hFree);
+      $('heap-chunks').textContent = String(data.heap?.chunks ?? '-');
+      $('heap-blocks').textContent = String(data.heap?.blocks ?? '-');
+      const heapPct = hTotal > 0 ? Math.min(100, Math.max(0, (hUsed / hTotal) * 100)) : 0;
+      $('heap-bar').style.width = `${heapPct.toFixed(1)}%`;
+      const pTotal = Number(data.pmm?.total ?? 0);
+      const pFree = Number(data.pmm?.free ?? 0);
+      const pAlloc = Math.max(0, pTotal - pFree);
+      $('pmm-free').textContent = String(pFree);
+      $('pmm-total').textContent = String(pTotal);
+      $('pmm-alloc').textContent = `${pAlloc} frames`;
+      const pmmPct = pTotal > 0 ? Math.min(100, Math.max(0, (pAlloc / pTotal) * 100)) : 0;
+      $('pmm-bar').style.width = `${pmmPct.toFixed(1)}%`;
+    }
+    async function tick() {
+      if (paused) return;
+      try {
+        const res = await fetch('/status', { cache: 'no-store' });
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+        const data = await res.json();
+        render(data);
+        setStatusBadge('ok', 'live');
+        setError('');
+      } catch (err) {
+        setStatusBadge('err', 'disconnected');
+        setError(err && err.message ? err.message : String(err));
+      }
+    }
+    $('toggle-btn').addEventListener('click', () => {
+      paused = !paused;
+      $('toggle-btn').textContent = paused ? 'Resume' : 'Pause';
+      if (!paused) {
+        setStatusBadge('', 'resuming');
+        tick();
+      } else {
+        setStatusBadge('', 'paused');
+      }
+    });
+    tick();
+    timerId = setInterval(tick, POLL_MS);
+  </script>
+</body>
+</html>
