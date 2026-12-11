@@ -65,28 +65,27 @@ static int cmd_mem_fn(const struct cmd_args *a) {
         }
     }
 
-    kprintf("Memory\n");
-    kprintf("HHDM offset  : 0x%016llx\n", (unsigned long long)hhdm);
-    kprintf("Usable total : %llu KiB (%llu MiB)\n",
+    kprintf("Memory Status\n");
+    kprintf("  HHDM offset  : 0x%016llx\n", (unsigned long long)hhdm);
+    kprintf("  Usable total : %llu KiB (%llu MiB)\n",
             (unsigned long long)(total_usable / 1024),
             (unsigned long long)(total_usable / (1024 * 1024)));
 
     struct pmm_stats p = pmm_get_stats();
-    kprintf("Frames       : %zu total, %zu free (%zu MiB free)\n",
+    kprintf("  Frames       : %zu total, %zu free (%zu MiB free)\n",
             p.total_frames, p.free_frames,
             (p.free_frames * PMM_PAGE_SIZE) / (1024 * 1024));
 
     struct heap_stats h = heap_get_stats();
-    kprintf("Heap         : %zu chunks, %zu blocks (%zu free)\n",
+    kprintf("  Heap         : %zu chunks, %zu blocks (%zu free)\n",
             h.chunks, h.blocks, h.blocks_free);
-    kprintf("Heap bytes   : %zu used, %zu free, largest %zu\n",
+    kprintf("  Heap bytes   : %zu used, %zu free, largest %zu\n",
             h.bytes_used, h.bytes_free, h.largest_free);
 
-    kprintf("Mapping\n");
-    kprintf("%zu region(s), %zu usable\n", map->entry_count, usable_regions);
-    kprintf("  idx  start               end                 type             size\n");
-    kprintf("  ---  ------------------  ------------------  ---------------  -----------------\n");
-
+    kprintf("  Mapping\n");
+    kprintf("  %zu region(s), %zu usable\n", map->entry_count, usable_regions);
+    kprintf("    idx  start               end                 type             size\n");
+    kprintf("    ---  ------------------  ------------------  ---------------  -----------------\n");
     for (size_t i = 0; i < map->entry_count; i++) {
         const struct limine_memmap_entry *e = map->entries[i];
         uint64_t start = e->base;
@@ -98,7 +97,7 @@ static int cmd_mem_fn(const struct cmd_args *a) {
         /* Sanity: end must equal base + length. Flag if not. */
         const char *flag = (end - start == e->length) ? "" : "  !! len mismatch";
 
-        kprintf("  [%2zu] 0x%016llx  0x%016llx  %-15s  %s%s\n",
+        kprintf("    [%2zu] 0x%016llx  0x%016llx  %-15s  %s%s\n",
                 i,
                 (unsigned long long)start,
                 (unsigned long long)end,
@@ -106,6 +105,7 @@ static int cmd_mem_fn(const struct cmd_args *a) {
                 sz,
                 flag);
     }
+    kprintf("    ---  ------------------  ------------------  ---------------  -----------------\n");
     return CMD_OK;
 }
 
