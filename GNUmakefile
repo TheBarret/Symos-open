@@ -72,6 +72,7 @@ $(IMAGE_NAME).iso: limine-binary/limine kernel limine.conf
 	rm -rf iso_root
 	mkdir -p iso_root/boot/limine iso_root/EFI/BOOT
 	cp kernel/bin-x86_64/symbiote iso_root/boot/
+	cp modules/dashboard.html iso_root/boot/
 	cp limine.conf iso_root/boot/limine/
 	cp limine-binary/limine-bios.sys limine-binary/limine-bios-cd.bin \
 	   limine-binary/limine-uefi-cd.bin iso_root/boot/limine/
