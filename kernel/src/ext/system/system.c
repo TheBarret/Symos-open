@@ -8,6 +8,7 @@
 #include <core/dev/console.h>
 #include <core/dev/timer.h>
 #include <core/dev/vfs.h>
+#include <core/dev/rtc.h>
 #include <core/kprintf.h>
 #include <core/panic.h>
 #include <core/cmd.h>
@@ -15,6 +16,23 @@
 #include <core/services/machine.h>
 
 /* System-level commands & utilities */
+
+/*  date and time  */
+static int cmd_gettime_fn(const struct cmd_args *a) {
+    (void)a;
+    rtc_time_t dt;
+    uint64_t dt_unit = rtc_get_unixtime();
+    rtc_gettime(&dt);
+    kprintf("Currently: %u:%u:%u • %u.%u.%u • %llu\n",
+           (unsigned)dt.hour,
+           (unsigned)dt.minute,
+           (unsigned)dt.second,
+           (unsigned)dt.day,
+           (unsigned)dt.month,
+           (unsigned)dt.year,
+           (unsigned long long)dt_unit);
+    return CMD_OK;
+}
 
 /*  version  */
 
@@ -93,6 +111,7 @@ static int cmd_help(const struct cmd_args *a) {
     return rc;
 }
 
+SYM_COMMAND(date , "", "Display time and date", cmd_gettime_fn);
 SYM_COMMAND(version , "", "Display kernel version", cmd_version_fn);
 SYM_COMMAND(clear   , "", "Clear screen (ANSI)", cmd_clear_fn);
 SYM_COMMAND(halt    , "", "Stop Machine", cmd_halt_fn);
