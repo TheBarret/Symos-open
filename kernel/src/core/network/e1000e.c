@@ -216,7 +216,7 @@ bool e1000e_probe(struct e1000e *n) {
     return true;
 }
 
-/* Non-blocking TX (#8, #60). Ownership:
+/* Non-blocking TX Ownership:
  * software owns descriptors in [tx_clean, tx_tail); hardware owns the submitted ones until DD.
  * One ring slot is always left empty so full != empty. Single-threaded:
  * no locks, only the network poll path touches the ring.

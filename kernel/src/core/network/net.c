@@ -2,6 +2,7 @@
 #include <stdint.h>
 #include <lib/mem.h>
 #include <lib/arp.h>
+#include <core/version.h>
 #include <core/network/net.h>
 #include <core/network/e1000e.h>
 #include <core/network/ipv4.h>
@@ -22,8 +23,12 @@ void net_rx_dispatch(const uint8_t *frame, uint16_t len) {
     if (len < 14) return;
     uint16_t et = ((uint16_t)frame[12] << 8) | frame[13];
     switch (et) {
-        case 0x0806: arp_handle(frame + 14, (uint16_t)(len - 14)); break;
-        case 0x0800: ipv4_handle(frame + 14, (uint16_t)(len - 14), frame + 6); break;
+        case 0x0806: {
+            arp_handle(frame + 14, (uint16_t)(len - 14)); break;
+        }
+        case 0x0800: {
+           ipv4_handle(frame + 14, (uint16_t)(len - 14), frame + 6); break;
+        }
         default: break;
     }
 }
@@ -75,8 +80,6 @@ bool net_init(void) {
          g_nic.mac[3], g_nic.mac[4], g_nic.mac[5],
          (unsigned)(g_our_ip >> 24), (unsigned)(g_our_ip >> 16) & 0xFF,
          (unsigned)(g_our_ip >> 8) & 0xFF, (unsigned)(g_our_ip & 0xFF));
-
-
     return true;
 }
 

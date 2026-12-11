@@ -2,6 +2,7 @@
 #include <stdint.h>
 #include <lib/mem.h>
 #include <core/dev/timer.h>
+#include <core/version.h>
 #include <core/klog.h>
 #include <core/network/net.h>
 #include <core/network/tcp.h>
@@ -94,8 +95,17 @@ static void icmp_handle(const uint8_t *p, uint16_t len, uint32_t src_ip) {
 
 /*  IPv4  */
 
+static void ipv4_close_connection(void) {
+    const struct tcp_conn *tc = tcp_current();
+    if (tc != NULL) {
+        bool closed = tcp_close((struct tcp_conn *)tc);
+        (void)closed;
+    }
+}
+
 void ipv4_handle(const uint8_t *p, uint16_t len, const uint8_t *src_mac) {
     if (len < 20) return;
+
     uint8_t  ver_ihl = p[0];
     uint8_t  version = ver_ihl >> 4;
     uint8_t  ihl     = (uint8_t)((ver_ihl & 0x0F) * 4);
@@ -123,16 +133,19 @@ void ipv4_handle(const uint8_t *p, uint16_t len, const uint8_t *src_mac) {
 
     switch (proto) {
         case IPV4_PROTO_ICMP:
-            //log_write("ipv4.h: dispatching IPV4_PROTO_ICMP...\n");
             icmp_handle(payload, plen, src);
             break;
         case IPV4_PROTO_TCP:
-            //log_write("ipv4.h: dispatching IPV4_PROTO_TCP...\n");
+            if (!SYM_USE_HTTP) ipv4_close_connection();
             tcp_handle(payload, plen, src, src_mac);
             break;
-        default: break;
+        default:
+            log_write("ipv4.h: undefined proto %u, dropping...\n", (unsigned)proto);
+            break;
     }
 }
+
+
 
 /* Build and send an ICMP echo request (type 8, code 0). */
 bool ipv4_send_icmp_echo(uint32_t dst_ip, uint16_t seq) {

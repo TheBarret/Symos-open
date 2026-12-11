@@ -76,11 +76,6 @@ struct e1000_rx_desc {
 
 #define E1000_RXD_STAT_DD  (1u << 0)
 #define E1000_RXD_STAT_EOP (1u << 1)
-
-/* ring sizing */
-//#define E1000_RX_RING_DESC 16
-//#define E1000_RX_BUF_SIZE  2048
-
 #define E1000_TXD_CMD_EOP  (1u << 0)
 #define E1000_TXD_CMD_IFCS (1u << 1)
 #define E1000_TXD_CMD_RS   (1u << 3)
