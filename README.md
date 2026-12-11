@@ -62,6 +62,24 @@ make distclean
 
 The default QEMU configuration provides 16 MiB of RAM and forwards host port `8080` to guest HTTP port `80`.
 
+At `GNUmakefile` (root folder):  
+
+  `QEMUFLAGS := -m 16M -serial stdio -rtc base=localtime -netdev user,id=n0,hostfwd=tcp::8080-:80 -device e1000e,netdev=n0`  
+
+### Default settings
+- `-m 16M`               : Use 16mb memory (low-profile)
+- `-serial stdio`        : Route IO to default endpoints (stdio)
+
+### Time source
+- `-rtc base=localtime`  : Use host date & time as source
+
+### Network Stack
+
+- `-device e1000e,netdev=n0` : Assign `e1000e` device to `n0`
+- `-netdev user,id=n0,hostfwd=tcp::8080-:80` : Forwarding `qemu:8080` to `kernel:80`, using device `n0`.
+
+These parameters make QEMU and kernel RTC and Network stack operational.  
+
 Extensions are selectable at build time:
 
 ```sh
