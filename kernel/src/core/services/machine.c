@@ -9,6 +9,9 @@
 #include <core/dev/rtc.h>
 #include <core/dev/pci.h>
 #include <core/dev/pcica.h>
+#include <core/network/e1000e.h>
+#include <core/network/net.h>
+#include <core/network/ipv4.h>
 #include <core/kprintf.h>
 #include <core/klog.h>
 #include <core/panic.h>
@@ -42,16 +45,15 @@ static struct task g_tasks[] = {
     { .name = "INPUT", .run = run_input, .budget = 16,  .period = 25 },
 };
 
-static void load_randomizer(void) {
+/* helpers, local library preq's initializers */
+
+static void load_lib_init(void) {
     rnd_init(RND_SEED);
     log_write("random.h (non-cryptographic, pseudo)\n");
     log_write(" ring            : %u bytes\n", (unsigned)RND_RING_SIZE);
     log_write(" seed            : %u\n", (unsigned)RND_SEED);
     uint16_t r_val16 = rnd_next();
     log_write(" warm-up         : %u, 16bits\n", (unsigned)r_val16);
-}
-
-static void load_hasher(void) {
     hash_init();            // hash.h init
     log_write("hash.h (non-cryptographic, pseudo)\n");
     log_write(" ring            : %u bytes\n", (unsigned)HASH_RING_SIZE);
@@ -97,40 +99,49 @@ void machine_begin(void) {
     log_write("threads per core : %u\n", (unsigned)cpu_metadata->threads_per_core);
     log_write("virtualised      : %s\n", cpu_is_virtualised() ? "true" : "false");
     log_write("TSC              : %luHz (%s)\n", (unsigned long)cpu_tsc_hz_v, cpu_tsc_source_name());
-
-    log_write("config.h\n");
-    log_write(" PMM_PAGE_SIZE   : %u\n", (unsigned)PMM_PAGE_SIZE);
-    log_write(" VMM_PAGE_SIZE   : %u\n", (unsigned)VMM_PAGE_SIZE);
-    log_write(" HEAP_CHUNK_SIZE : %u\n", (unsigned)HEAP_CHUNK_SIZE);
-    log_write(" HEAP_ALIGN      : %u\n", (unsigned)HEAP_ALIGN);
-    log_write(" TIMER_HZ        : %u\n", (unsigned)TIMER_HZ);
-    log_write(" PIT_FREQ        : %llu\n",(unsigned long)PIT_FREQ);
-    log_write(" TIMER_DIVISOR   : %u\n", (unsigned)timer_divisor());
-    log_write(" KBD_SPIN_LIMIT  : %u\n", (unsigned)KBD_SPIN_LIMIT);
-    log_write(" KBD_RING_SIZE   : %u\n", (unsigned)KBD_RING_SIZE);
-    log_write(" KBD_PUBLISH_MS  : %u\n", (unsigned)KBD_PUBLISH_MS);
-    log_write(" SHELL_LINE_MAX  : %u\n", (unsigned)SHELL_LINE_MAX);
-    log_write(" SHELL_ARG_MAX   : %u\n", (unsigned)SHELL_ARG_MAX);
-    log_write(" TOK_MAX         : %u\n", (unsigned)TOK_MAX);
-    log_write(" CMD_MAX_ARGS    : %u\n", (unsigned)CMD_MAX_ARGS);
-    log_write(" CONSOLE_MAX     : %u\n", (unsigned)CONSOLE_MAX);
-    log_write(" LOG_SIZE        : %u\n", (unsigned)LOG_SIZE);
-    log_write(" VFS_PATH_MAX    : %u\n", (unsigned)VFS_PATH_MAX);
-    log_write(" VFS_NAME_MAX    : %u\n", (unsigned)VFS_NAME_MAX);
-    log_write(" LOOP_MAX_TASKS  : %u\n", (unsigned)LOOP_MAX_TASKS);
-
-    /* pci probe */
-    if (pci_discover()) {
-        pci_catalog_build();
-        pci_catalog_report();
+    if (SYM_SHOW_CONFIG) {
+        log_write("config.h\n");
+        log_write(" PMM_PAGE_SIZE   : %u\n", (unsigned)PMM_PAGE_SIZE);
+        log_write(" VMM_PAGE_SIZE   : %u\n", (unsigned)VMM_PAGE_SIZE);
+        log_write(" HEAP_CHUNK_SIZE : %u\n", (unsigned)HEAP_CHUNK_SIZE);
+        log_write(" HEAP_ALIGN      : %u\n", (unsigned)HEAP_ALIGN);
+        log_write(" TIMER_HZ        : %u\n", (unsigned)TIMER_HZ);
+        log_write(" PIT_FREQ        : %llu\n",(unsigned long)PIT_FREQ);
+        log_write(" TIMER_DIVISOR   : %u\n", (unsigned)timer_divisor());
+        log_write(" KBD_SPIN_LIMIT  : %u\n", (unsigned)KBD_SPIN_LIMIT);
+        log_write(" KBD_RING_SIZE   : %u\n", (unsigned)KBD_RING_SIZE);
+        log_write(" KBD_PUBLISH_MS  : %u\n", (unsigned)KBD_PUBLISH_MS);
+        log_write(" SHELL_LINE_MAX  : %u\n", (unsigned)SHELL_LINE_MAX);
+        log_write(" SHELL_ARG_MAX   : %u\n", (unsigned)SHELL_ARG_MAX);
+        log_write(" TOK_MAX         : %u\n", (unsigned)TOK_MAX);
+        log_write(" CMD_MAX_ARGS    : %u\n", (unsigned)CMD_MAX_ARGS);
+        log_write(" CONSOLE_MAX     : %u\n", (unsigned)CONSOLE_MAX);
+        log_write(" LOG_SIZE        : %u\n", (unsigned)LOG_SIZE);
+        log_write(" VFS_PATH_MAX    : %u\n", (unsigned)VFS_PATH_MAX);
+        log_write(" VFS_NAME_MAX    : %u\n", (unsigned)VFS_NAME_MAX);
+        log_write(" LOOP_MAX_TASKS  : %u\n", (unsigned)LOOP_MAX_TASKS);
     }
-
-    /* random.h */
-    load_randomizer();
-
-    /* hash.h */
-    load_hasher();
-
+    /* pci discovery probe */
+    log_write("pci.h: pci_discover()\n");
+    if (pci_discover()) {
+        pci_catalog_build();        /* analyze devices */
+        pci_catalog_report();       /* visual debug report */
+        log_write("net.h: net_init()\n");
+        if (net_init()) {        /* try network stack next */
+            bool net_arp_t = net_selftest();
+            bool net_icmp_t = net_selftest_ipv4();
+            if (net_arp_t && net_icmp_t) {
+                log_write("net.h: selftest success\n");
+                klog("• HTTP     [OK] listening on port 80...\n");
+            } else {
+                log_write("net.h: selftest failed\n");
+            }
+        } else {
+            log_write("net.h: network not available\n");
+            klog_warning("net.h: network not available\n");
+        }
+    }
+    load_lib_init();            // random.h, hash.h, klist.h (before extensions!)
     ext_init_all();             // extension dispatcher
     cmd_selfcheck();            // command table, self-test
     klog_info("Loading complete, ext=%zu, commands=%zu\n", ext_count(), cmd_count());
