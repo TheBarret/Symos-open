@@ -49,7 +49,7 @@ void kmain(void) {
     vfs_init();                 // ramfs
     rtc_init();                 // date and time
     // Stage 2 ---------------------------------------------------------------------------
-    machine_begin();            // bootstraps, loop control, logs, pci, network stack
+    machine_bootstrap();            // bootstraps, loop control, logs, pci, network stack
     // Stage 3 ---------------------------------------------------------------------------
     machine_welcome();          // screen welcome
     if (!machine_can_run()) { PANIC("kmain() loop.c not initialized"); }
