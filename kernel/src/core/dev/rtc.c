@@ -1,7 +1,4 @@
-/* RTC Driver
- *   (RTC port realignment)
- *
- * CMOS/RTC (146818-compatible) driver.
+/* CMOS/RTC (146818-compatible) driver
  *
  * Threading:
  * All functions are assumed to be called from the single kernel thread that owns the CMOS index port
@@ -12,6 +9,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <lib/mem.h>
 #include <core/arch/cpu.h>
 #include <core/dev/rtc.h>
 #include <core/kprintf.h>
@@ -39,23 +37,27 @@
 
 /* Status B bits */
 #define RTC_SET           0x80   /* Freeze updates for set (Status B only) */
+#define RTC_PIE           0x40   /* Periodic interrupt enable */
 #define RTC_BINARY_MODE   0x04
 #define RTC_24H_MODE      0x02
 
 /* Hours register, 12-hour mode */
 #define RTC_PM_BIT        0x80
 
-/* bounded retry: enough for a slow tick to complete a full update
- * 2 Hz UIP, ~2 ms window; at a few hundred ns per spin this ishundreds of microseconds,
- * comfortably longer than one tick).
- */
-#define RTC_SPIN_LIMIT    100000u
+/* Bounded retries. Each spin is two port accesses (about a microsecond or
+ * more each), so UIP_SPIN covers a few milliseconds, longer than one update
+ * window. READ_TRIES is how many snapshot pairs we compare before declaring
+ * the clock unstable. */
+#define RTC_UIP_SPIN      2000u
+#define RTC_READ_TRIES    8u
 
 /* sanity bounds for rtc_gettime() output. */
 #define RTC_MIN_YEAR      1970u
 #define RTC_MAX_YEAR      2100u
 
 static const uint8_t days_in_month[12] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+
+struct raw { uint8_t s, m, h, d, mo, y, c; };
 
 /* low-level */
 
@@ -79,6 +81,12 @@ static inline bool rtc_is_updating(void) {
     return (inb(RTC_CMOS_DATA) & RTC_UIP) != 0;
 }
 
+static void wait_not_updating(void) {
+    for (uint32_t spin = 0; spin < RTC_UIP_SPIN; spin++) {
+        if (!rtc_is_updating()) break;
+    }
+}
+
 /* BCD helpers (public) */
 
 uint8_t rtc_bin2bcd(uint8_t binary) {
@@ -88,14 +96,18 @@ uint8_t rtc_bin2bcd(uint8_t binary) {
 }
 
 int rtc_bcd2bin(uint8_t bcd) {
-    /* Nibbles above 9 are not valid BCD. The origin kernel trusted
-     * the RTC; we still return a value, but mask so a broken byte
-     * cannot produce an out-of-range integer. */
+    /* Nibbles above 9 are not valid BCD. We still return a value, but
+     * mask so a broken byte cannot produce an out-of-range integer.
+     * rtc_gettime() checks bcd_valid() first and rejects such bytes. */
     uint8_t lo = (uint8_t)(bcd & 0x0Fu);
     uint8_t hi = (uint8_t)((bcd >> 4) & 0x0Fu);
     if (lo > 9u) lo = 0u;
     if (hi > 9u) hi = 0u;
     return (int)lo + (int)hi * 10;
+}
+
+static inline bool bcd_valid(uint8_t v) {
+    return (v & 0x0Fu) <= 9u && (v >> 4) <= 9u;
 }
 
 /* calendar helpers */
@@ -110,125 +122,148 @@ static uint8_t month_days(uint16_t year, uint8_t month) {
     return d;
 }
 
+/* Days since 1970-01-01 for a valid y/m/d (y >= 1970). Constant time. */
+static uint64_t days_from_civil(uint16_t y, uint8_t m, uint8_t d) {
+    uint32_t yy  = (uint32_t)y - (m <= 2u ? 1u : 0u);
+    uint32_t era = yy / 400u;
+    uint32_t yoe = yy - era * 400u;
+    uint32_t doy = (153u * (m > 2u ? m - 3u : m + 9u) + 2u) / 5u + d - 1u;
+    uint32_t doe = yoe * 365u + yoe / 4u - yoe / 100u + doy;
+    return (uint64_t)era * 146097u + doe - 719468u;
+}
+
+/* Inverse of days_from_civil. */
+static void civil_from_days(uint64_t days, uint16_t *y, uint8_t *m, uint8_t *d) {
+    uint64_t z   = days + 719468u;
+    uint32_t era = (uint32_t)(z / 146097u);
+    uint32_t doe = (uint32_t)(z - (uint64_t)era * 146097u);
+    uint32_t yoe = (doe - doe / 1460u + doe / 36524u - doe / 146096u) / 365u;
+    uint32_t doy = doe - (365u * yoe + yoe / 4u - yoe / 100u);
+    uint32_t mp  = (5u * doy + 2u) / 153u;
+    uint32_t dd  = doy - (153u * mp + 2u) / 5u + 1u;
+    uint32_t mm  = mp < 10u ? mp + 3u : mp - 9u;
+    *d = (uint8_t)dd;
+    *m = (uint8_t)mm;
+    *y = (uint16_t)(yoe + era * 400u + (mm <= 2u ? 1u : 0u));
+}
+
+/* Century register: returns 19..21, or 0 if the register is absent or
+ * garbage (floating bus reads 0xFF, unset NVRAM reads 0). */
+static uint16_t decode_century(uint8_t raw, bool bin) {
+    if (!bin) {
+        if (!bcd_valid(raw)) return 0u;
+        raw = (uint8_t)rtc_bcd2bin(raw);
+    }
+    return (raw >= 19u && raw <= 21u) ? raw : 0u;
+}
+
 /* raw snapshot */
 
-static void read_raw(uint8_t *s, uint8_t *m, uint8_t *h,
-                     uint8_t *d, uint8_t *mo, uint8_t *y, uint8_t *c) {
+static void read_raw(struct raw *r) {
     /* Bounded wait for a non-UIP window. If UIP never clears (wedged
-     * or frozen RTC), proceed anyway and let the double-read in
+     * or frozen RTC), proceed anyway and let the comparison in
      * rtc_gettime() decide whether the snapshot is consistent. */
-    for (uint32_t spin = 0; spin < RTC_SPIN_LIMIT; spin++) {
-        if (!rtc_is_updating()) break;
-    }
-    *s  = rtc_readreg(RTC_SECONDS);
-    *m  = rtc_readreg(RTC_MINUTES);
-    *h  = rtc_readreg(RTC_HOURS);
-    *d  = rtc_readreg(RTC_DAY_OF_MONTH);
-    *mo = rtc_readreg(RTC_MONTH);
-    *y  = rtc_readreg(RTC_YEAR);
-    *c  = rtc_readreg(RTC_CENTURY);
+    wait_not_updating();
+    r->s  = rtc_readreg(RTC_SECONDS);
+    r->m  = rtc_readreg(RTC_MINUTES);
+    r->h  = rtc_readreg(RTC_HOURS);
+    r->d  = rtc_readreg(RTC_DAY_OF_MONTH);
+    r->mo = rtc_readreg(RTC_MONTH);
+    r->y  = rtc_readreg(RTC_YEAR);
+    r->c  = rtc_readreg(RTC_CENTURY);
 }
 
 /* get */
 
-void rtc_gettime(rtc_time_t *dt) {
-    if (!dt) return;
-
-    uint8_t s1, m1, h1, d1, mo1, y1, c1;
-    uint8_t s2, m2, h2, d2, mo2, y2, c2;
-
-    read_raw(&s1, &m1, &h1, &d1, &mo1, &y1, &c1);
+int rtc_gettime(rtc_time_t *dt) {
+    if (!dt) return -1;
+    *dt = (rtc_time_t){0};
 
     /* Read until two consecutive snapshots agree (whole-struct
      * convergence). Bounded: a wedged RTC that never stabilises
-     * must not hang the kernel. */
-    for (uint32_t tries = 0; tries < RTC_SPIN_LIMIT; tries++) {
-        s2 = s1; m2 = m1; h2 = h1; d2 = d1; mo2 = mo1; y2 = y1; c2 = c1;
-        read_raw(&s1, &m1, &h1, &d1, &mo1, &y1, &c1);
-        if (s1 == s2 && m1 == m2 && h1 == h2 && d1 == d2 &&
-            mo1 == mo2 && y1 == y2 && c1 == c2) {
-            break;
-        }
+     * must not hang the kernel, and must not be reported as a time. */
+    struct raw a, b;
+    bool stable = false;
+    read_raw(&b);
+    for (uint32_t tries = 0; tries < RTC_READ_TRIES; tries++) {
+        a = b;
+        read_raw(&b);
+        if (memcmp(&a, &b, sizeof a) == 0) { stable = true; break; }
     }
+    if (!stable) return -1;
 
     uint8_t sb = rtc_readreg(RTC_STATUS_B);
     bool bin = (sb & RTC_BINARY_MODE) != 0;
     bool h24 = (sb & RTC_24H_MODE) != 0;
-    bool pm  = !h24 && ((h1 & RTC_PM_BIT) != 0);
+    bool pm  = !h24 && ((b.h & RTC_PM_BIT) != 0);
 
-    if (!h24) h1 &= (uint8_t)~RTC_PM_BIT;
+    if (!h24) b.h &= (uint8_t)~RTC_PM_BIT;
 
     if (!bin) {
-        s1  = (uint8_t)rtc_bcd2bin(s1);
-        m1  = (uint8_t)rtc_bcd2bin(m1);
-        h1  = (uint8_t)rtc_bcd2bin(h1);
-        d1  = (uint8_t)rtc_bcd2bin(d1);
-        mo1 = (uint8_t)rtc_bcd2bin(mo1);
-        y1  = (uint8_t)rtc_bcd2bin(y1);
-        c1  = (uint8_t)rtc_bcd2bin(c1);
+        if (!bcd_valid(b.s) || !bcd_valid(b.m) || !bcd_valid(b.h) ||
+            !bcd_valid(b.d) || !bcd_valid(b.mo) || !bcd_valid(b.y))
+            return -1;
+        b.s  = (uint8_t)rtc_bcd2bin(b.s);
+        b.m  = (uint8_t)rtc_bcd2bin(b.m);
+        b.h  = (uint8_t)rtc_bcd2bin(b.h);
+        b.d  = (uint8_t)rtc_bcd2bin(b.d);
+        b.mo = (uint8_t)rtc_bcd2bin(b.mo);
+        b.y  = (uint8_t)rtc_bcd2bin(b.y);
     }
 
     if (!h24) {
-        if (h1 == 12u) h1 = pm ? 12u : 0u;
-        else if (pm)   h1 = (uint8_t)(h1 + 12u);
+        if (b.h < 1u || b.h > 12u) return -1;
+        if (b.h == 12u) b.h = pm ? 12u : 0u;
+        else if (pm)    b.h = (uint8_t)(b.h + 12u);
     }
 
-    /* Century: honour the register if present, otherwise apply the
-     * POSIX-era rule (year < 70 -> 20xx, else 19xx). The origin
-     * kernel hardcoded 20 and would mis-decode 1999 as 2099. */
-    uint16_t cent;
-    if (c1 != 0u) cent = (uint16_t)c1;
-    else          cent = (y1 < 70u) ? 20u : 19u;
+    /* Century: use the register only if it holds 19..21, otherwise apply
+     * the POSIX-era rule (year < 70 -> 20xx, else 19xx). */
+    uint16_t cent = decode_century(b.c, bin);
+    if (cent == 0u) cent = (b.y < 70u) ? 20u : 19u;
+    uint16_t year = (uint16_t)(cent * 100u + b.y);
 
-    uint16_t full_year = (uint16_t)(cent * 100u + y1);
+    /* Reject, don't clamp: a clamped value looks like a working clock. */
+    if (year < RTC_MIN_YEAR || year > RTC_MAX_YEAR) return -1;
+    if (b.mo < 1u || b.mo > 12u) return -1;
+    if (b.d < 1u || b.d > month_days(year, b.mo)) return -1;
+    if (b.h > 23u || b.m > 59u || b.s > 59u) return -1;
 
-    /* Clamp to something rtc_get_unixtime() can iterate over without
-     * doing thousands of leap-year checks on a garbage read. */
-    if (full_year < RTC_MIN_YEAR) full_year = RTC_MIN_YEAR;
-    if (full_year > RTC_MAX_YEAR) full_year = RTC_MAX_YEAR;
-
-    /* Clamp fields to calendar-valid ranges so get_unixtime() is safe. */
-    if (mo1 < 1u || mo1 > 12u) mo1 = 1u;
-    uint8_t dim = month_days(full_year, mo1);
-    if (d1 < 1u || d1 > dim) d1 = 1u;
-    if (h1 > 23u) h1 = 0u;
-    if (m1 > 59u) m1 = 0u;
-    if (s1 > 59u) s1 = 0u;
-
-    dt->second  = s1;
-    dt->minute  = m1;
-    dt->hour    = h1;
-    dt->day     = d1;
-    dt->month   = mo1;
-    dt->century = cent;
-    dt->year    = full_year;
+    dt->second  = b.s;
+    dt->minute  = b.m;
+    dt->hour    = b.h;
+    dt->day     = b.d;
+    dt->month   = b.mo;
+    dt->year    = year;
+    dt->century = (uint16_t)(year / 100u);
+    return 0;
 }
 
 /* set */
 
-void rtc_settime(const rtc_time_t *dt) {
-    if (!dt) return;
+int rtc_settime(const rtc_time_t *dt) {
+    if (!dt) return -1;
 
-    /* Validate before touching the RTC. The origin kernel trusted
-     * its caller (a validated syscall); we are called from kernel
-     * code and must not write nonsense into CMOS. */
+    /* Validate before touching the RTC. */
     uint16_t year = dt->year;
-    if (year < RTC_MIN_YEAR || year > RTC_MAX_YEAR) return;
-    if (dt->month < 1u || dt->month > 12u) return;
-    if (dt->day < 1u || dt->day > month_days(year, dt->month)) return;
-    if (dt->hour > 23u || dt->minute > 59u || dt->second > 59u) return;
+    if (year < RTC_MIN_YEAR || year > RTC_MAX_YEAR) return -1;
+    if (dt->month < 1u || dt->month > 12u) return -1;
+    if (dt->day < 1u || dt->day > month_days(year, dt->month)) return -1;
+    if (dt->hour > 23u || dt->minute > 59u || dt->second > 59u) return -1;
 
-    for (uint32_t spin = 0; spin < RTC_SPIN_LIMIT; spin++) {
-        if (!rtc_is_updating()) break;
-    }
+    wait_not_updating();
 
     uint8_t sb_orig = rtc_readreg(RTC_STATUS_B);
     bool bin = (sb_orig & RTC_BINARY_MODE) != 0;
 
-    /* Freeze updates (SET=1) and force 24h mode; preserve every
-     * other Status B bit (DM, 12/24, SQWE, UI/periodic/alarm IE). */
-    uint8_t sb_set = (uint8_t)((sb_orig | RTC_SET | RTC_24H_MODE) & ~0x40u);
-    rtc_writereg(RTC_STATUS_B, sb_set);
+    /* Only write the century if the register is really one. On firmware
+     * where 0x32 is something else, writing it would corrupt NVRAM. */
+    bool has_century = decode_century(rtc_readreg(RTC_CENTURY), bin) != 0u;
+
+    /* Freeze updates (SET=1), force 24h mode and mask the periodic IRQ while
+     * frozen. Every other bit (DM, SQWE, UI/alarm IE) is preserved. */
+    rtc_writereg(RTC_STATUS_B,
+                 (uint8_t)((sb_orig | RTC_SET | RTC_24H_MODE) & ~RTC_PIE));
 
     uint8_t s  = dt->second;
     uint8_t m  = dt->minute;
@@ -236,7 +271,7 @@ void rtc_settime(const rtc_time_t *dt) {
     uint8_t d  = dt->day;
     uint8_t mo = dt->month;
     uint8_t y  = (uint8_t)(year % 100u);
-    uint8_t c  = (uint8_t)((year / 100u) % 100u);
+    uint8_t c  = (uint8_t)(year / 100u);
 
     if (!bin) {
         s  = rtc_bin2bcd(s);
@@ -254,86 +289,63 @@ void rtc_settime(const rtc_time_t *dt) {
     rtc_writereg(RTC_DAY_OF_MONTH, d);
     rtc_writereg(RTC_MONTH,        mo);
     rtc_writereg(RTC_YEAR,         y);
-    rtc_writereg(RTC_CENTURY,      c);
+    if (has_century)
+        rtc_writereg(RTC_CENTURY,  c);
 
-    /* Restore the ORIGINAL Status B, not a snapshot derived from a
-     * pre-write read. */
-    rtc_writereg(RTC_STATUS_B, sb_orig);
+    /* Restore the original Status B (PIE included), but stay in 24h:
+     * the hours we just wrote are 24h, so flipping back to 12h would
+     * reinterpret them. SET is cleared, which restarts the clock. */
+    rtc_writereg(RTC_STATUS_B, (uint8_t)((sb_orig | RTC_24H_MODE) & ~RTC_SET));
 
     /* Reading Status C clears any pending update/alarm/periodic IRQ
      * flags that the SET freeze may have latched. Required. */
     (void)rtc_readreg(RTC_STATUS_C);
+    return 0;
 }
 
 /* unix time */
 
+uint64_t rtc_to_unix(const rtc_time_t *dt) {
+    if (!dt || dt->year < RTC_MIN_YEAR || dt->month < 1u || dt->month > 12u || dt->day < 1u)
+        return 0;
+    return days_from_civil(dt->year, dt->month, dt->day) * 86400ULL +
+           (uint64_t)dt->hour * 3600ULL +
+           (uint64_t)dt->minute * 60ULL +
+           (uint64_t)dt->second;
+}
+
 uint64_t rtc_get_unixtime(void) {
     rtc_time_t dt;
-    rtc_gettime(&dt);
-
-    /* rtc_gettime clamps year/month/day, so these loops are bounded
-     * (max ~130 year iterations, 12 month iterations) even on a
-     * broken RTC. */
-    uint64_t days = 0;
-    for (uint16_t y = RTC_MIN_YEAR; y < dt.year; y++) {
-        days += is_leap_year(y) ? 366ULL : 365ULL;
-    }
-    for (uint8_t mo = 1u; mo < dt.month; mo++) {
-        days += month_days(dt.year, mo);
-    }
-    if (dt.day > 0u) days += (uint64_t)(dt.day - 1u);
-
-    return days * 86400ULL +
-           (uint64_t)dt.hour * 3600ULL +
-           (uint64_t)dt.minute * 60ULL +
-           (uint64_t)dt.second;
+    if (rtc_gettime(&dt) != 0) return 0;
+    return rtc_to_unix(&dt);
 }
 
-void rtc_set_unixtime(uint64_t unix_time) {
+int rtc_set_unixtime(uint64_t unix_time) {
+    uint64_t days = unix_time / 86400ULL;
+    if (days > days_from_civil(RTC_MAX_YEAR, 12u, 31u)) return -1;
+
+    uint32_t rem = (uint32_t)(unix_time % 86400ULL);
     rtc_time_t dt = {0};
+    civil_from_days(days, &dt.year, &dt.month, &dt.day);
+    dt.hour    = (uint8_t)(rem / 3600u);
+    dt.minute  = (uint8_t)((rem / 60u) % 60u);
+    dt.second  = (uint8_t)(rem % 60u);
+    dt.century = (uint16_t)(dt.year / 100u);
 
-    dt.second = (uint8_t)(unix_time % 60ULL);
-    unix_time /= 60ULL;
-    dt.minute = (uint8_t)(unix_time % 60ULL);
-    unix_time /= 60ULL;
-    dt.hour = (uint8_t)(unix_time % 24ULL);
-    unix_time /= 24ULL;                     /* now: days since epoch */
-
-    uint64_t days = unix_time;
-
-    uint16_t year = 1970u;
-    while (days >= (is_leap_year(year) ? 366ULL : 365ULL)) {
-        days -= is_leap_year(year) ? 366ULL : 365ULL;
-        year++;
-        if (year > RTC_MAX_YEAR) return;    /* refuse out-of-range */
-    }
-
-    uint8_t month = 1u;
-    while (month < 12u) {
-        uint8_t md = month_days(year, month);
-        if (days < md) break;
-        days -= md;
-        month++;
-    }
-
-    dt.year    = year;
-    dt.month   = month;
-    dt.day     = (uint8_t)(days + 1ULL);
-    dt.century = (uint16_t)(year / 100u);
-
-    rtc_settime(&dt);
+    return rtc_settime(&dt);
 }
+
+/* two digits with plain %u, so the log shows 13:05:07 on any kprintf */
+#define D2(v) (unsigned)((v) / 10u), (unsigned)((v) % 10u)
 
 void rtc_init(void) {
     rtc_time_t dt;
-    rtc_gettime(&dt);
-    uint64_t dt_unix = rtc_get_unixtime();
-    if (dt_unix > 0) {
-        klog("• RTC      [OK] time=%u:%u:%u, date=%u.%u.%u, unix=%llu\n",
-            (unsigned)dt.hour, (unsigned)dt.minute, (unsigned)dt.second,
-            (unsigned)dt.day, (unsigned)dt.month, (unsigned)dt.year,
-            (unsigned long long)dt_unix);
+    if (rtc_gettime(&dt) != 0) {
+        klog("• RTC      [FAILED] no valid time in CMOS\n");
         return;
     }
-    klog("• RTC      [FAILED] unixtime = 0\n");
+    klog("• RTC      [OK] time=%u%u:%u%u:%u%u, date=%u%u.%u%u.%u, unix=%llu\n",
+         D2(dt.hour), D2(dt.minute), D2(dt.second),
+         D2(dt.day), D2(dt.month), (unsigned)dt.year,
+         (unsigned long long)rtc_to_unix(&dt));
 }

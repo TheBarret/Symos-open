@@ -229,7 +229,7 @@ const pci_entry_t *pci_catalog_find_class(uint8_t cls, uint8_t sub, uint8_t prog
 void pci_catalog_build(void) {
     g_cat_count = 0;
     uint16_t n = pci_device_count();
-    log_write("pcica.h: building catalog...\n");
+    log_write("pcica.h: pci_catalog_build()\n");
     if (n > PCI_CATALOG_MAX_DEVS) n = PCI_CATALOG_MAX_DEVS;
 
     for (uint16_t i = 0; i < n; i++) {
@@ -265,6 +265,7 @@ void pci_catalog_build(void) {
 
         g_cat_count++;
     }
+    klog("• CATALOG  [OK]\n");
     log_write("pcica.h: finished, %u device(s) analyzed\n", (unsigned)g_cat_count);
 }
 
@@ -274,7 +275,7 @@ void pci_catalog_report_entry(const pci_entry_t *e) {
     if (!e) return;
     const pci_device_t *r = &e->raw;
 
-    klog("  • %02x:%02x.%u  %s %s\n",
+    log_write("pcica.h: %02x:%02x.%u %s %s\n",
             r->bus, r->device, r->function,
             e->vendor_name ? e->vendor_name : "?",
             e->device_name ? e->device_name : "");

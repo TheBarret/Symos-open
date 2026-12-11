@@ -268,12 +268,11 @@ static void collect_device_cb(const pci_device_t *dev, void *ctx) {
 }
 
 bool pci_discover(void) {
-    log_write("pci.h: probing...\n");
     g_pci_dev_count = 0;
     pci_scan(collect_device_cb, 0);
     bool g_pci_enabled = (g_pci_dev_count > 0);
     if (g_pci_enabled) {
-        klog("• PCI      [OK]\n");
+        klog("• PCI      [OK] detected %u devices\n", (unsigned)g_pci_dev_count);
         log_write("pci.h: %u device(s) found\n", (unsigned)g_pci_dev_count);
     } else {
         klog("• PCI      [FAILED] no devices found\n");
