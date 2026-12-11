@@ -10,7 +10,7 @@ override OUTPUT := symbiote
 # the directory src/ext/<name>/. Override on the command line, e.g.:
 #   make EXTENSIONS="hello"        (headless image, serial console only)
 
-EXTENSIONS ?= fbcon system memory tools
+EXTENSIONS ?= fbcon system memory lz4 tools pico jargon
 
 # default is x86_64.
 ARCH := x86_64
