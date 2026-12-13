@@ -268,6 +268,7 @@ static void collect_device_cb(const pci_device_t *dev, void *ctx) {
 }
 
 bool pci_discover(void) {
+    log_write("pci.h: probing...\n");
     g_pci_dev_count = 0;
     pci_scan(collect_device_cb, 0);
     bool g_pci_enabled = (g_pci_dev_count > 0);

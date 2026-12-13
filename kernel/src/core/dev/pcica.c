@@ -275,9 +275,9 @@ void pci_catalog_report_entry(const pci_entry_t *e) {
     if (!e) return;
     const pci_device_t *r = &e->raw;
 
-    log_write("pcica.h: %02x:%02x.%u %s %s\n",
+    log_write("     - %02x:%02x.%u %s %s\n",
             r->bus, r->device, r->function,
-            e->vendor_name ? e->vendor_name : "?",
+            e->vendor_name ? e->vendor_name : "undefined",
             e->device_name ? e->device_name : "");
 }
 void pci_catalog_report(void) {
