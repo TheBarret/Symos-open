@@ -67,7 +67,7 @@ The default QEMU configuration provides 16 MiB of RAM and forwards host port `80
 
 At `GNUmakefile` (root folder):  
 
-  `QEMUFLAGS := -m 16M -serial stdio -rtc base=localtime -netdev user,id=n0,hostfwd=tcp::8080-:80 -device e1000e,netdev=n0`  
+  `QEMUFLAGS := -m 16M -serial stdio -cpu max -rtc base=localtime -netdev user,id=n0,hostfwd=tcp::8080-:80 -device e1000e,netdev=n0`  
 
 ### Default settings
 - `-m 16M`               : Use 16mb memory (low-profile)
@@ -75,6 +75,9 @@ At `GNUmakefile` (root folder):
 
 ### Time source
 - `-rtc base=localtime`  : Use host date & time as source
+
+### CPU Features
+- `-cpu max`             : Qemu will expose host cpu capabilities
 
 ### Network Stack
 
