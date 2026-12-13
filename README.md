@@ -35,8 +35,8 @@ The kernel is currently a single-threaded, low-memory environment intended for Q
 
 *Caution: The kernel is not designed to be exposed on the public internet, only LAN!*  
 
+<img width="960" height="652" alt="image" src="https://github.com/user-attachments/assets/bd3a9252-98d1-41af-9986-e69c281d477f" />
 
-<img width="850" height="358" alt="Symos web-based system monitor" src="https://github.com/user-attachments/assets/6040e0ea-c898-43f6-9de6-49ace3223dd9" />
 
 ## Building and running
 
