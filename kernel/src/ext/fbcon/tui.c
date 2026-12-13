@@ -3,9 +3,12 @@
 #include <stdint.h>
 #include <lib/mem.h>
 #include <lib/string.h>
+#include <lib/measure.h>
+#include <core/arch/pmm.h>
 #include <core/arch/heap.h>
 #include <core/dev/timer.h>
 #include <core/dev/console.h>
+#include <core/dev/rtc.h>
 #include <core/dev/vfs.h>
 #include <core/klog.h>
 #include <core/kprintf.h>
@@ -14,15 +17,18 @@
 #include <ext/fbcon/fbcon.h>
 #include <ext/fbcon/tui.h>
 
-/* codebase: 0.3.0 */
 
-/* Three frames: file list | output
+
+/* Fbcon TUI front-end
+ * Three frames: file list | output
  *                         | input
  * The input box shows the console's unfinished line. A '\n' moves it up into
  * the output pane, so any shell that echoes through the console just works.
  *
  * A cell is (fg << 16) | code point. fg: 0 = theme, else 0x10 | bright<<3 | colour.
  */
+
+/* codebase: 0.3.0 */
 
 #define SIDE_MAX 32
 #define BLANK    ((uint32_t)' ')
@@ -219,61 +225,62 @@ static void redraw(void) {
     paint();
 }
 
-/* timed updates (uses loop.h and timer.h) */
+/* updaters / headers */
 
-static bool uptime_task_added;
+static bool g_tui_enabled;
+static char g_tui_header[127];
 
-static void draw_uptime_border(void) {
+static void tui_update_metrics(void) {
+    struct heap_stats h = heap_get_stats();
+    struct pmm_stats  p = pmm_get_stats();
+    struct loop_stats l = loop_get_stats();
+
+    int hdr_len = ksnprintf(g_tui_header, sizeof(g_tui_header),
+        "[heap: used %zu, free %zu, chunks: %zu, blocks %zu | pmm: used %zu, free %zu | tasks: %u]",
+        h.bytes_used, h.bytes_free, h.chunks, h.blocks,
+        p.total_frames, p.free_frames,
+        (unsigned)l.tasks);
+
+    /* dont use if malformed */
+    if (hdr_len <= 0 || (size_t)hdr_len >= sizeof(g_tui_header)) {
+        g_tui_header[0] = '\0';
+        return;
+    }
+}
+
+static void tui_draw_headers(void) {
     if (!active || fbcon_get_term() == NULL) return;
 
     uint32_t fx = side_w + 1;
     uint32_t fw = cols - side_w - 1;
     if (fw < 14 || rows < 5) return;
 
-    uint64_t total_sec = uptime_ms() / 1000ULL;
-    uint64_t hrs = total_sec / 3600ULL;
-    uint64_t mins = (total_sec % 3600ULL) / 60ULL;
-    uint64_t secs = total_sec % 60ULL;
-
-    char cap[24];
-    /* Format: " up HH:MM:SS " */
-    size_t pos = 0;
-    const char *prefix = " uptime ";
-    for (size_t i = 0; prefix[i]; i++) cap[pos++] = prefix[i];
-
-    /* Simple 2+ digit hours, 2-digit mins/secs without bloat */
-    if (hrs >= 100) {
-        cap[pos++] = (char)('0' + ((hrs / 100) % 10));
+    uint32_t max_len = fw - 4;
+    size_t hdr_len = 0;
+    while (g_tui_header[hdr_len] != '\0') {
+        hdr_len++;
     }
-    cap[pos++] = (char)('0' + ((hrs / 10) % 10));
-    cap[pos++] = (char)('0' + (hrs % 10));
-    cap[pos++] = ':';
-    cap[pos++] = (char)('0' + ((mins / 10) % 10));
-    cap[pos++] = (char)('0' + (mins % 10));
-    cap[pos++] = ':';
-    cap[pos++] = (char)('0' + ((secs / 10) % 10));
-    cap[pos++] = (char)('0' + (secs % 10));
-    cap[pos++] = ' ';
-    cap[pos] = '\0';
+    if (hdr_len > max_len) {
+        hdr_len = max_len;
+    }
 
-    uint32_t max_cap = fw - 4;
-    if (pos > max_cap) return;
-
-    uint32_t start_x = fx + fw - 2 - (uint32_t)pos; /* right-aligned on top border */
+    /* draw only the active metrics string; leave surrounding border cells untouched */
+    uint32_t slot_start = fx + 2;
     fbcon_fg_reset();
-    for (uint32_t i = 0; i < (uint32_t)pos; i++) {
-        char ch[2] = { cap[i], '\0' };
-        at(start_x + i, 0, ch);
+    for (uint32_t i = 0; i < hdr_len; i++) {
+        char ch[2] = { g_tui_header[i], '\0' };
+        at(slot_start + i, 0, ch);
     }
 
     fbcon_cursor_set(pane_x + (col < pane_w ? col : pane_w - 1), rows - 2);
     fbcon_flush();
 }
 
-static uint32_t tui_uptime_run(void *ctx, uint32_t budget) {
+static uint32_t tui_refresh(void *ctx, uint32_t budget) {
     (void)ctx;
     (void)budget;
-    draw_uptime_border();
+    tui_update_metrics();
+    tui_draw_headers();
     return 1;
 }
 
@@ -312,19 +319,21 @@ int tui_init(void) {
     fbcon_set_muted(true);
     active = true;
     /* prepare task for loop.h */
-    if (!uptime_task_added) {
+    if (!g_tui_enabled) {
         static struct task t_uptime;
         t_uptime = (struct task){
-            .name = "TCONSOLE",
-            .run = tui_uptime_run,
+            .name = "tui",
+            .run = tui_refresh,
             .ctx = NULL,
-            .budget = 16,   // slice budget
-            .period = 50,   // 50ms interval
+            .budget = 16,
+            .period = 120,
             .limit_ticks = 0,
         };
-        if (loop_add(&t_uptime)) { uptime_task_added = true; }
+        if (loop_add(&t_uptime)) { g_tui_enabled = true; }
     }
-    draw_uptime_border();
+    /* initialize metrics */
+    tui_update_metrics();
+    tui_draw_headers();
 
     klog_info("Loading TUI console...\n");
     return 0;
