@@ -61,6 +61,10 @@ struct loop_stats {
     uint32_t tasks;
 };
 
+/* api */
+uint64_t busy_bp(uint64_t total, uint64_t idle);
+uint64_t get_all_bp(void);
+
 struct loop_stats loop_get_stats(void);
 const struct task *loop_get_task(uint32_t index);
 void loop_display_status(void);

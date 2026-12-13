@@ -1,7 +1,8 @@
 #include <stddef.h>
 #include <stdint.h>
+#include <lib/seed.h>
 #include <lib/random.h>
-#include <lib/hash.h>
+
 #include <core/version.h>
 #include <core/arch/cpu.h>
 #include <core/dev/keyboard.h>
@@ -9,19 +10,22 @@
 #include <core/dev/rtc.h>
 #include <core/dev/pci.h>
 #include <core/dev/pcica.h>
-#include <core/network/e1000e.h>
 #include <core/network/net.h>
 #include <core/network/ipv4.h>
+#include <core/network/e1000e.h>
+
 #include <core/kprintf.h>
 #include <core/klog.h>
 #include <core/panic.h>
 #include <core/shell.h>
 #include <core/ext.h>
 #include <core/cmd.h>
+#include <core/services/mmio.h>
 #include <core/services/logger.h>
 #include <core/services/loop.h>
 #include <core/services/machine.h>
 
+/* codebase: 0.3.0 */
 
 /* Loop.h back-end */
 
@@ -41,11 +45,12 @@ static uint32_t run_input(void *ctx, uint32_t budget) {
     return n;
 }
 static struct task g_tasks[] = {
-    { .name = "DRAIN", .run = run_drain, .budget = 16,  .period = 10 },
-    { .name = "INPUT", .run = run_input, .budget = 16,  .period = 25 },
+    { .name = "timers", .run = run_drain, .budget = 16,  .period = 20 },
+    { .name = "kbdpoll", .run = run_input, .budget = 16,  .period = 30 },
 };
 
-/* helpers, local library preq's initializers */
+/* Helpers, Library, Preq's, Initializers */
+
 static void print_machine_info(void) {
     const struct cpu_info *cpu_metadata;
     uint64_t cpu_tsc_hz_v;
@@ -100,17 +105,11 @@ static bool load_net_init(void) {
 }
 
 static void load_lib_init(void) {
-    rnd_init(RND_SEED);
-    log_write("random.h (non-cryptographic, pseudo)\n");
-    log_write(" ring            : %u bytes\n", (unsigned)RND_RING_SIZE);
-    log_write(" seed            : %u\n", (unsigned)RND_SEED);
-    uint16_t r_val16 = rnd_next();
-    log_write(" warm-up         : %u, 16bits\n", (unsigned)r_val16);
-    hash_init();            // hash.h init
-    log_write("hash.h (non-cryptographic, pseudo)\n");
-    log_write(" ring            : %u bytes\n", (unsigned)HASH_RING_SIZE);
-    uint64_t r_val64 = hash_next();
-    log_write(" warm-up         : %llu, 64bits\n", (unsigned long long)r_val64);
+    if (CPU_USE_SSE) { cpu_feature_enable(CPU_F_SSE)); }     /* enable SSE */
+
+    seed_init();    /* 64bit seed pool */
+    rnd16_reset();  /* 16bit prng provider */
+    rnd32_reset();  /* 32bit prng provider */
 }
 
 /* interface */
@@ -142,13 +141,15 @@ void machine_bootstrap(void) {
     print_machine_info();
     print_config();
     /* pci discovery probe */
-    log_write("pci.h: pci_discover()\n");
-    if (pci_discover()) {
-        pci_catalog_build();        /* analyze devices */
-        pci_catalog_report();       /* inspection */
-        load_net_init();            /* try load network */
+    if (SYM_USE_PCI) {
+        if (pci_discover()) {
+            pci_catalog_build();        /* analyze devices */
+            pci_catalog_report();               /* inspection */
+            if (SYM_USE_NET) load_net_init(); /* load network */
+        }
+        mmio_dump();
     }
-    load_lib_init();            // random.h, hash.h, klist.h (before extension init!)
+    load_lib_init();            // seed.h, random.h initializers
     ext_init_all();             // extension dispatcher
     cmd_selfcheck();            // command table, self-test
     klog_info("Loading complete, ext=%zu, commands=%zu\n", ext_count(), cmd_count());

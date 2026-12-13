@@ -20,7 +20,7 @@ static uint64_t g_passes, g_halts;
  * g_start_tsc: when loop_run() began. g_idle_tsc: total time spent inside idle_fn() (halted). */
 static uint64_t g_start_tsc, g_idle_tsc;
 
-static inline uint64_t tsc_now(void) { return __builtin_ia32_rdtsc(); }
+static inline uint64_t tsc_now(void) { return rdtsc(); }
 
 void loop_wake(struct task *t) {
     if (t == NULL || t->bit == 0) return;
@@ -103,7 +103,7 @@ struct loop_stats loop_get_stats(void) {
 const struct task *loop_get_task(uint32_t index) { return (index < g_count) ? g_tasks[index] : NULL; }
 
 /* Share of `total` cycles that were NOT spent halted, in basis points (0..10000). */
-static uint64_t busy_bp(uint64_t total, uint64_t idle) {
+uint64_t busy_bp(uint64_t total, uint64_t idle) {
     if (total == 0) return 0;
     if (idle > total) idle = total;                   /* defensive */
     uint64_t busy = total - idle;
@@ -114,11 +114,16 @@ static uint64_t busy_bp(uint64_t total, uint64_t idle) {
     return busy * 10000ULL / total;
 }
 
+uint64_t loop_bp(void) {
+    uint64_t total = tsc_now() - g_start_tsc;
+    uint64_t idle  = g_idle_tsc;
+    uint64_t all_bp = busy_bp(total, idle);
+    return all_bp;
+}
+
 void loop_display_status(void) {
     static uint64_t prev_total, prev_idle;
-
     struct loop_stats r_stats = loop_get_stats();
-
     uint64_t total = tsc_now() - g_start_tsc;
     uint64_t idle  = g_idle_tsc;
     uint64_t all_bp = busy_bp(total, idle);
@@ -128,16 +133,16 @@ void loop_display_status(void) {
 
     kprintf("Thread Status\n");
     kprintf("  Running  : %u\n", (unsigned)r_stats.tasks);
-    kprintf("  Load     : %lu.%02lu%% (since start %lu.%02lu%%)\n",
+    kprintf("  Awake    : %lu.%02lu%% (since start %lu.%02lu%%)\n\n",
             (unsigned long)(all_bp / 100), (unsigned long)(all_bp % 100),
             (unsigned long)(win_bp / 100), (unsigned long)(win_bp % 100));
-    kprintf("TASK         ┐ BUDGET   ┐ PERIOD   ┐ LIMIT    ┐ RUNS       ┐ SLICES\n");
-    kprintf("─────────────┼──────────┼──────────┼──────────┼────────────┼────────────\n");
+    kprintf("  ┐ TASK                   ┐ BUDGET   ┐ PERIOD   ┐ LIMIT    ┐ RUNS       ┐ SLICES\n");
+    kprintf("  └────────────────────────┼──────────┼──────────┼──────────┼────────────┼────────────\n");
     for (uint32_t i = 0; i < g_count; i++) {
         struct task *t = g_tasks[i];
         char tmp_runs[32];
         ticks_format(tmp_runs, sizeof(tmp_runs), (unsigned long)t->runs, NULL);
-        kprintf("%-8s %10u %10u %14u %12s %10lu\n",
+        kprintf("    %-19s %10u %9u %14u %12s %10lu\n",
                 t->name,
                 (unsigned)t->budget,
                 (unsigned)t->period,
@@ -145,4 +150,5 @@ void loop_display_status(void) {
                 tmp_runs,
                 (unsigned long)t->slow);
     }
+    kprintf("  └───────────────────────────────────────────────────────────────────────────────────\n");
 }
