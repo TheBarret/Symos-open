@@ -2,18 +2,23 @@
 #define LIB_RANDOM_H
 
 #include <stdint.h>
-#include <stdbool.h>
 
-/* codebase: 0.2.0 */
-/* Randomizer: Deterministic, non-cryptographic pseudo-random source. */
+/* random.h, closed state-machine PRNGs, one per width */
 
-/* Initializer, seed 0 rejected, double-call re-seeds and resets the ring. */
-void rnd_init(uint16_t seed);
+/* codebase: 0.3.0 */
 
-/* Advance the PRNG by one step, push low byte into the ring (overwriting), and return the full 16-bit word. */
-uint16_t rnd_next(void);
+#define RANDOM_RING_SIZE 32
 
-/* returns 0 if off >= RND_RING_SIZE */
-uint8_t rnd_ring_byte(uint32_t off);
+void     rnd16_init(uint16_t seed);
+void     rnd16_reset(void);
+uint16_t rnd16_next(void);
+uint8_t  rnd16_ring_byte(uint32_t off);
+uint64_t rnd16_count(void);
 
-#endif /* CORE_RND_H */
+void     rnd32_init(uint32_t seed);
+void     rnd32_reset(void);
+uint32_t rnd32_next(void);
+uint8_t  rnd32_ring_byte(uint32_t off);
+uint64_t rnd32_count(void);
+
+#endif /* LIB_RANDOM_H */

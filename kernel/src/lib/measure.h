@@ -5,7 +5,9 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-/* Unit Formatting
+/* codebase: 0.3.0 */
+
+/* Unit Formatter
  *
  * One formatting engine, several unit families:
  *   ticks  - base-1000 suffixes k M G T P E, unit "tick(s)"
@@ -13,9 +15,8 @@
  *   Hz     - base-1000 suffixes, unit "Hz"
  *   ns     - ns / us / ms / s, exact integer where possible
  *
- * All *_format() functions return the number of characters that would have
- * been written (excluding the NUL), matching snprintf conventions, and always
- * NUL-terminate when cap > 0.
+ * All *_format() functions return the number of characters that would have been written (excluding the NUL),
+ * matching snprintf conventions, and always NUL-terminate when cap > 0.
  */
 
 typedef enum {

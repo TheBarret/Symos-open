@@ -1,49 +1,111 @@
+#include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
-#include <stdint.h>
 #include <lib/mem.h>
+#include <lib/seed.h>
 #include <lib/random.h>
 #include <core/version.h>
-#include <core/panic.h>
 #include <core/klog.h>
 #include <core/services/logger.h>
 
-/* codebase: 0.2.0 */
+/* random.c, 16/32-bit xorshift PRNGs, deterministic, non-cryptographic.*/
 
-static uint16_t g_state;
-static uint8_t  g_ring[RND_RING_SIZE];
-static uint32_t g_head;            /* next write index, 0..RND_RING_SIZE-1 */
-static uint64_t g_count;           /* total bytes ever generated */
+/* codebase: 0.3.0 */
 
-void rnd_init(uint16_t seed) {
+
+/* 16-bit tier */
+#define RANDOM_FALLBACK_16 0xCAFEu
+
+static uint16_t g_state16;
+static uint8_t  g_ring16[RANDOM_RING_SIZE];
+static uint32_t g_head16;
+static uint64_t g_count16;
+
+void rnd16_init(uint16_t seed) {
     if (seed == 0) {
-        if (RND_SEED_ALT != 0) {
-            g_state = (uint16_t)RND_SEED_ALT;
-        } else {
-            g_state = 0xDEAD; // should never happen
-        }
-    } else {
-        g_state = seed;
+        klog_error("random.h: rnd16 seed cannot be zero, using fallback...\n");
+        seed = RANDOM_FALLBACK_16;
     }
-    memset(g_ring, 0, sizeof g_ring);
-    g_head  = 0;
-    g_count = 0;
-    //log_write("rnd_init(seed=0x%04x,ring=%u)\n", (unsigned)g_state, (unsigned)RND_RING_SIZE);
+    g_state16 = seed;
+    memset(g_ring16, 0, sizeof g_ring16);
+    g_head16  = 0;
+    g_count16 = 0;
+    log_write("random.h: seed16=0x%04x\n", (unsigned)seed);
 }
 
-uint16_t rnd_next(void) {
-    uint16_t x = g_state;
+void rnd16_reset(void) {
+    uint64_t s = seed_pop(SEED_TAG_RND16);
+    s ^= s >> 32;
+    s ^= s >> 16;
+    uint16_t seed = (uint16_t)s;
+    if (seed == 0) seed = RANDOM_FALLBACK_16;
+    rnd16_init(seed);
+}
+
+uint16_t rnd16_next(void) {
+    uint16_t x = g_state16;
     x ^= (uint16_t)(x << 7);
     x ^= (uint16_t)(x >> 9);
     x ^= (uint16_t)(x << 8);
-    g_state = x;
-    g_ring[g_head] = (uint8_t)(x & 0xFFu);
-    g_head = (g_head + 1u) % RND_RING_SIZE;
-    g_count++;
+    g_state16 = x;
+
+    g_ring16[g_head16] = (uint8_t)(x & 0xFFu);
+    if (++g_head16 == RANDOM_RING_SIZE) g_head16 = 0;
+    g_count16++;
     return x;
 }
 
-uint8_t rnd_ring_byte(uint32_t off) {
-    if (off >= RND_RING_SIZE) return 0;
-    return g_ring[off];
+uint8_t rnd16_ring_byte(uint32_t off) {
+    if (off >= RANDOM_RING_SIZE) return 0;
+    return g_ring16[off];
 }
+uint64_t rnd16_count(void) { return g_count16; }
+
+/* 32-bit tier */
+
+#define RANDOM_FALLBACK_32 0xCAFEBEEFu
+
+static uint32_t g_state32;
+static uint8_t  g_ring32[RANDOM_RING_SIZE];
+static uint32_t g_head32;
+static uint64_t g_count32;
+
+void rnd32_init(uint32_t seed) {
+    if (seed == 0) {
+        klog_error("random.h: rnd32 seed cannot be zero, using fallback...\n");
+        seed = RANDOM_FALLBACK_32;
+    }
+    g_state32 = seed;
+    memset(g_ring32, 0, sizeof g_ring32);
+    g_head32  = 0;
+    g_count32 = 0;
+    log_write("random.h: seed32=0x%08x\n", (unsigned)seed);
+}
+
+void rnd32_reset(void) {
+    uint64_t s = seed_pop(SEED_TAG_RND32);
+    /* Fold 64 -> 32. XOR of the two halves keeps both halves of the
+     * derivation in play; truncation would drop the high 32 bits. */
+    uint32_t seed = (uint32_t)(s ^ (s >> 32));
+    if (seed == 0) seed = RANDOM_FALLBACK_32;
+    rnd32_init(seed);
+}
+
+uint32_t rnd32_next(void) {
+    uint32_t x = g_state32;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    g_state32 = x;
+
+    g_ring32[g_head32] = (uint8_t)(x & 0xFFu);
+    if (++g_head32 == RANDOM_RING_SIZE) g_head32 = 0;
+    g_count32++;
+    return x;
+}
+
+uint8_t  rnd32_ring_byte(uint32_t off) {
+    if (off >= RANDOM_RING_SIZE) return 0;
+    return g_ring32[off];
+}
+uint64_t rnd32_count(void) { return g_count32; }
