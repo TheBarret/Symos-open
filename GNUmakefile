@@ -12,7 +12,7 @@ EXTENSIONS ?= fbcon system memory lz4 tools pico jargon
 # Extra QEMU flags. -serial stdio sends the serial console to your terminal.
 # Note: RTC base=localtime ,to get same time table as host.
 
-QEMUFLAGS := -m 16M -serial stdio -rtc base=localtime -netdev user,id=n0,hostfwd=tcp::8080-:80 -device e1000e,netdev=n0
+QEMUFLAGS := -m 16M -serial stdio -cpu max -rtc base=localtime -netdev user,id=n0,hostfwd=tcp::8080-:80 -device e1000e,netdev=n0
 
 override QEMU_MACHINE := -M q35
 override QEMU_UEFI := -drive if=pflash,unit=0,format=raw,file=edk2-ovmf-bins/ovmf-code-x86_64.fd,readonly=on
