@@ -304,7 +304,7 @@ size_t cpu_backtrace(uint64_t *out, size_t max) {
 
 /* cpu features */
 
-static bool sse_enable(void) {
+static void sse_enable(void) {
     uint64_t cr0 = (read_cr0() & ~((1ull << 2) | (1ull << 3))) | (1ull << 1);
     __asm__ volatile ("mov %0, %%cr0" :: "r"(cr0) : "memory");
     uint64_t cr4 = read_cr4() | (1ull << 9) | (1ull << 10);
