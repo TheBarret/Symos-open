@@ -25,6 +25,7 @@
 #include <core/dev/vfs.h>       // Virtual File System, ramfs
 #include <core/dev/timer.h>     // Clock controller
 #include <core/dev/rtc.h>     // rtc controller
+
 /* kernel modules */
 #include <core/kprintf.h>   // Formatted output
 #include <core/klog.h>      // Kernel logger extension (kern, info, warn, error)
