@@ -8,10 +8,22 @@
 /* codebase: 0.3.0 */
 /* incorrect settings can result in unpredictable behaviors!  */
 
+/* machine.h general settings */
 #define SYM_USE_TCON        true   /* TUI console (fbcon extension) */
-#define SYM_USE_HTTP        true   /* http (dashboard: http://localhost:8080) */
+#define SYM_USE_PCI         true   /* start PCI probe */
+#define SYM_USE_NET         true  /* start nic, arp, tcp, ipv4, http server (requires PCI) */
 #define SYM_SHOW_BOOTLOG    true   /* verbosity, echo bootlog */
 #define SYM_SHOW_CONFIG     false  /* verbosity, echo config.h  */
+
+/* cpu features */
+#define CPU_USE_SSE         false   /* sse, primairly required by gfx */
+
+
+/* CPU parameters
+ * Ref: src/core/arch/cpu.c, cpu.h
+ */
+#define CPU_RDSEED_MAX      100    /* cpu_rdseed64(), throttle */
+
 
 /* Serial settings
  * Ref: src/core/arch/serial.h
@@ -42,7 +54,6 @@
 #define PIC_VECTOR_BASE 0x20
 
 /* Timer settings
- * Ref: src/core/timer.h
  * Ref: src/core/timer.h
  *
  * TIMER_HZ is the requested rate; the PIT divisor is an integer,
@@ -85,6 +96,7 @@
  * Ref: src/core/klog.h
  */
 #define SYM_TSC_ENABLED     false  // column ticks (TSC enabled)
+#define SYM_TSC_FALLBACK    2500000000ull /* best effort */
 #define SYM_TAG_EMPTY       " "    // column char (TSC disbaled, fallback)
 
 /* kernel message types */
@@ -119,27 +131,28 @@ enum ext_prio {
     EXT_PRIO_APPLET         = 40,  // Extension applications
 };
 
-
 /* Thread manager settings
  * Ref: src/core/services/loop.h
  */
 #define LOOP_MAX_TASKS 16u
 
-/* Rnd settings
- * Ref: src/lib/random.h
- */
-#define RND_RING_SIZE   32u         /* ring bytes */
-#define RND_SEED        0xAB38u      /* xorshift non-zero base seed */
-#define RND_SEED_ALT    0x25EFu      /* xorshift non-zero base seed fallback */
+/* Seeds & Random
+ * Ref: src/lib/seed.h, src/lib/random.h
+ * Uses hardware (RDRAND, TSC) or pseudo random sources.
+*/
 
-/* Hash settings
- * Ref: src/lib/hash.h
- */
-#define HASH_RING_SIZE      128u         /* ring bytes */
-#define HASH_SEED_FALLBACK  0x9E3779B97F4A7C15ull
-#define HASH_FOLD           0x100000001B3ull
+/* Fallback seed when neither RDRAND nor TSC jitter is available.
+ * This is a BOOTSTRAP CONSTANT, not entropy, it exists so the pool is always initialized. */
+#define SEED_FALLBACK        0x8F4A2C91E0B75D36ull
+/* Pool size, must be > 0. A small ring (8–16 words) is plenty:
+ * seed_pop() refills from seed_next() on demand, stirring doesn't consume words. */
+#define SEED_RING_SIZE       8u
+#define SEED_MIX64_HIGH      0xbf58476d1ce4e5b9ull   /* x ^= x >> 30; x *= HIGH */
+#define SEED_MIX64_LOW       0x94d049bb133111ebull   /* x ^= x >> 27; x *= LOW */
+#define SEED_DERIVATIVE      0x9E3779B97F4A7C15ull   /* folding, seed ^ (tag * deriv) */
 
-/* Network settings
+
+/* Network settings (required: SYM_USE_NET = true)
  * Ref: src/core/network/net.h, src/core/network/e1000e.h, tcp.c
  *
  * NET_IP4(a,b,c,d) packs an IPv4 address in the host-order / big-endian-style
@@ -149,6 +162,8 @@ enum ext_prio {
  * NET_TCP_MSS is the per-segment payload cap in tcp_send_chunked (conservative).
  * NET_FLUSH_BUDGET caps RX frames drained per net_flush tick.
  * NET_SELFTEST_RETRIES / NET_SELFTEST_SLEEP_MS bound ARP and ICMP selftests.
+ *
+ * status: alpha (has not seen full barrage of tests)
  */
 #define NET_IP4(a,b,c,d) ((((uint32_t)(a) & 0xFFu) << 24) | (((uint32_t)(b) & 0xFFu) << 16) | (((uint32_t)(c) & 0xFFu) <<  8) |  ((uint32_t)(d) & 0xFFu))
 #define NET_OUR_IP          NET_IP4(10, 0, 2, 15)   /* 10.0.2.15 */
@@ -169,6 +184,8 @@ enum ext_prio {
  * TX needs only enough ring to cover a burst; RX wants more so a slow drain
  * doesn't drop frames. 64 is the datasheet minimum for both; 16/16 works
  * on QEMU but is below spec. Bump to 64/64 if you ever see ring underruns. */
+#define E1000_VENDOR        0x8086
+#define E1000_DEVICE        0x10D3
 #define E1000_TX_RING_DESC  16u
 #define E1000_RX_RING_DESC  16u
 #define E1000_TX_BUF_SIZE   2048u
@@ -176,9 +193,22 @@ enum ext_prio {
 
 /* MMIO window in kernel VA. 2 MiB is enough for one NIC BAR0 (128 KiB)
  * plus headroom for future devices. Must not collide with the kernel
- * image (0xFFFFFFFF80000000) or HHDM (0xFFFF800000000000). */
+ * image (0xFFFFFFFF80000000) or HHDM (0xFFFF800000000000).
+ * ref: /core/services/mmio.h, mmio.c
+ * */
+#define MMIO_MAX_REGIONS    32
 #define MMIO_WINDOW_BASE    0xFFFFA00000000000ull
 #define MMIO_WINDOW_SIZE    (2ull * 1024 * 1024)
+
+/* TCP settings
+ * ref: /core/network/tcp.h, tcp.c
+ */
+#define TCP_RX_BUF_SIZE   2048
+#define TCP_TX_BUF_SIZE   2048
+#define TCP_IDLE_MS       5000u
+#define TCP_SYNACK_RTO_MS 500u
+#define TCP_SYNACK_MAX_RT 3u
+
 
 /* HTTP settings
  * ref: /core/network/http.h
@@ -188,7 +218,7 @@ enum ext_prio {
  * + 8×20-digit counters + 1×10-digit tasks ≈ 430 bytes. 2048 is the
  * documented floor (#50/#51) with headroom for growth.
  */
-#define HTTP_R_BODY     2048u    /* /status (and small error) body buffer */
+#define HTTP_R_BODY     4096u    /* API status buffer */
 #define HTTP_R_MAX      16384u   /* full response: headers + body */
 
 
