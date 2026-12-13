@@ -274,4 +274,9 @@ bool cpu_rdseed64(uint64_t *out);
  * Writes up to `max` return addresses, returns how many. Safe against garbage chains. */
 size_t cpu_backtrace(uint64_t *out, size_t max);
 
+
+/* cpu features  */
+
+bool cpu_feature_enable(enum cpu_feature f);
+
 #endif

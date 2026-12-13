@@ -1,6 +1,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include <core/version.h>
 #include <core/arch/cpu.h>
 
 /* codebase: 0.3.0 */
@@ -117,7 +118,8 @@ uint64_t cpu_tsc_hz(void) {
             return (uint64_t)(eax & 0xFFFF) * 1000000ull;
         }
     }
-    return 0;
+    /* fallback */
+    return SYM_TSC_FALLBACK;
 }
 
 enum cpu_tsc_src cpu_tsc_source(void) { return g_tsc_src; }
@@ -274,7 +276,7 @@ bool cpu_rdrand64(uint64_t *out) {
 
 bool cpu_rdseed64(uint64_t *out) {
     if (!out || !cpu_has(CPU_F_RDSEED)) return false;
-    for (int i = 0; i < 100; i++) {          /* rdseed fails more often; back off */
+    for (int i = 0; i < CPU_RDSEED_MAX; i++) {          /* ref: config.h */
         uint64_t v; uint8_t ok;
         __asm__ volatile ("rdseed %0; setc %1" : "=r"(v), "=qm"(ok) :: "cc");
         if (ok) { *out = v; return true; }
@@ -298,4 +300,23 @@ size_t cpu_backtrace(uint64_t *out, size_t max) {
         fp = next;
     }
     return n;
+}
+
+/* cpu features */
+
+static bool sse_enable(void) {
+    uint64_t cr0 = (read_cr0() & ~((1ull << 2) | (1ull << 3))) | (1ull << 1);
+    __asm__ volatile ("mov %0, %%cr0" :: "r"(cr0) : "memory");
+    uint64_t cr4 = read_cr4() | (1ull << 9) | (1ull << 10);
+    __asm__ volatile ("mov %0, %%cr4" :: "r"(cr4) : "memory");
+    uint32_t mxcsr = 0x1F80;
+    __asm__ volatile ("ldmxcsr %0" :: "m"(mxcsr));
+}
+
+bool cpu_feature_enable(enum cpu_feature f) {
+    if (!cpu_has(f)) return false;
+    switch (f) {
+    case CPU_F_SSE: sse_enable(); return true;
+    default:        return false;
+    }
 }
