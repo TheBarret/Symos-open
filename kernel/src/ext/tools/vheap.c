@@ -42,7 +42,7 @@ static void draw_bar(const struct chunk_bar *b, size_t cols, size_t index) {
     size_t used_cells = (b->used * cols + b->size - 1) / b->size;
     if (used_cells > cols) used_cells = cols;
 
-    kprintf("#%zu 0x%016llx, %zu KiB [",
+    kprintf("  #%zu 0x%016llx, %zu KiB [",
             (size_t)index,
             (unsigned long long)b->phys,
             b->size / 1024);
@@ -58,8 +58,8 @@ int cmd_heapmap_fn(const struct cmd_args *a) {
     struct chunk_bar bars[32] = {0};
     size_t chunks = heap_walk(visitor, bars);
     if (chunks > 32) chunks = 32;
-
-    kprintf("Heap has %zu chunks\n", chunks);
+    kprintf("  Extended Memory Status\n");
+    kprintf("  Chunks   : %zu\n\n", chunks);
     for (size_t i = 0; i < chunks; i++) draw_bar(&bars[i], BAR_W,i);
     return CMD_OK;
 }

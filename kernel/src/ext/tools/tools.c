@@ -13,7 +13,7 @@
 // codebase: 0.3.0
 
 /* memtest.h */
-SYM_COMMAND(memtest, "", "Perform Memory test", cmd_memtest_fn);
+SYM_COMMAND(memtest, "", "Perform memory test", cmd_memtest_fn);
 
 /* loop.h */
 SYM_COMMAND(ps, "", "Display kernel thread status", cmd_loop_info_fn);
@@ -22,7 +22,7 @@ SYM_COMMAND(ps, "", "Display kernel thread status", cmd_loop_info_fn);
 SYM_COMMAND(memm, "", "Display memory extended (heap) status", cmd_heapmap_fn);
 
 /* package.h */
-SYM_COMMAND(mods, "", "Display boot modules", cmd_pkg_list);
+SYM_COMMAND(mods, "", "Display embedded modules", cmd_pkg_list);
 
 /* extension greeter */
 static int tools_ext_init(void) { return 0; }
