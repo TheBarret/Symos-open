@@ -63,14 +63,14 @@ make clean
 make distclean
 ```
 
-The default QEMU configuration provides 16 MiB of RAM and forwards host port `8080` to guest HTTP port `80`.
+The default QEMU configuration provides `n` MiB of RAM and forwards host port `8080` to guest HTTP port `80`.
 
 At `GNUmakefile` (root folder):  
 
-  `QEMUFLAGS := -m 16M -serial stdio -cpu max -rtc base=localtime -netdev user,id=n0,hostfwd=tcp::8080-:80 -device e1000e,netdev=n0`  
+  `QEMUFLAGS := -m 32M -serial stdio -cpu max -rtc base=localtime -netdev user,id=n0,hostfwd=tcp::8080-:80 -device e1000e,netdev=n0`  
 
 ### Default settings
-- `-m 16M`               : Use 16mb memory (low-profile)
+- `-m <int>M`            : Use `n` mb memory (low-profile around 32mb~)
 - `-serial stdio`        : Route IO to default endpoints (stdio)
 
 ### Time source
