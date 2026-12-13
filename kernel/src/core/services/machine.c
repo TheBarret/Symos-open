@@ -105,7 +105,7 @@ static bool load_net_init(void) {
 }
 
 static void load_lib_init(void) {
-    if (CPU_USE_SSE) { cpu_feature_enable(CPU_F_SSE)); }     /* enable SSE */
+    if (CPU_USE_SSE) { cpu_feature_enable(CPU_F_SSE); }     /* enable SSE */
 
     seed_init();    /* 64bit seed pool */
     rnd16_reset();  /* 16bit prng provider */
