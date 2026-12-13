@@ -29,6 +29,8 @@ The kernel is currently a single-threaded, low-memory environment intended for Q
 
 ### System tools
 
+<img width="1286" height="863" alt="image" src="https://github.com/user-attachments/assets/b91028cf-fabf-432b-a9bf-3ea237bf5d52" />
+
 <img width="1286" height="863" alt="image" src="https://github.com/user-attachments/assets/a6dfae28-db2a-4276-adeb-639fb03d52f8" />
 
 ### Web-based system monitor
