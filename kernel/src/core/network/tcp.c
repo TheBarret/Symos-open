@@ -1,7 +1,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <lib/mem.h>
-#include <lib/arp.h>
+#include <core/network/arp.h>
 #include <core/network/net.h>
 #include <core/network/tcp.h>
 #include <core/network/ipv4.h>
@@ -172,6 +172,51 @@ const struct tcp_conn *tcp_current(void) {
     return g_conn.state == TCP_STATE_CLOSED ? 0 : &g_conn;
 }
 
+/* resetter */
+
+static void tcp_reset_slot(struct tcp_conn *c) {
+    c->state = TCP_STATE_CLOSED;
+    c->rx_len = 0;
+    c->synack_retries = 0;
+    c->synack_sent_ms = 0;
+}
+
+
+/* poller */
+
+void tcp_poll(void) {
+    uint64_t now = uptime_ms();
+    if (g_conn.state == TCP_STATE_CLOSED) return;
+
+    if (g_conn.state == TCP_STATE_SYN_RCVD) {
+        if (now - g_conn.last_active_ms > TCP_IDLE_MS) {
+            log_write("tcp: syn_rcvd timed out, resetting slot\n");
+            tcp_reset_slot(&g_conn);
+            return;
+        }
+        if (g_conn.synack_retries < TCP_SYNACK_MAX_RT &&
+            now - g_conn.synack_sent_ms >= TCP_SYNACK_RTO_MS) {
+            /* Temporarily rewind our_seq to resend SYN-ACK cleanly. */
+            uint32_t saved_seq = g_conn.our_seq;
+            g_conn.our_seq = g_conn.our_isn;
+            if (tcp_send_segment(&g_conn, TCP_SYN | TCP_ACK, 0, 0)) {
+                g_conn.synack_sent_ms = now;
+                g_conn.synack_retries++;
+            } else {
+                g_conn.our_seq = saved_seq;
+            }
+        }
+        return;
+    }
+
+    if (g_conn.state == TCP_STATE_ESTABLISHED &&
+        now - g_conn.last_active_ms > TCP_IDLE_MS) {
+        log_write("tcp: idle slot closed\n");
+        tcp_close(&g_conn);
+        tcp_reset_slot(&g_conn);
+    }
+}
+
 /* handle one segment */
 
 void tcp_handle(const uint8_t *p, uint16_t len, uint32_t src_ip, const uint8_t *src_mac) {
@@ -237,22 +282,25 @@ void tcp_handle(const uint8_t *p, uint16_t len, uint32_t src_ip, const uint8_t *
 
     /* Not closed: match the client. */
     if (g_conn.client_ip != src_ip || g_conn.client_port != src_port) {
-        log_write("tcp.h: dropping connection\n");
+        klog_warning("tcp.h: unexpected endpoint: src=%u, port=%u\n",
+            (unsigned)g_conn.client_ip, (unsigned)g_conn.client_port);
+        log_write("tcp.h: unexpected endpoint: src=%u, port=%u\n",
+            (unsigned)g_conn.client_ip, (unsigned)g_conn.client_port);
         return;
     }
 
-    /* SYN_RCVD: wait for the ACK of our SYN-ACK */
+    /* TCP_STATE_SYN_RCVD: wait for the ACK of our SYN-ACK */
     if (g_conn.state == TCP_STATE_SYN_RCVD) {
-        if ((flags & TCP_ACK) && ack == g_conn.our_seq) {
-            g_conn.state = TCP_STATE_ESTABLISHED;
-            //log_write("tcp.h: connection accepted\n");
-        }
-        return;
+        if (!(flags & TCP_ACK) || ack != g_conn.our_seq) return;
+        g_conn.state = TCP_STATE_ESTABLISHED;
+        g_conn.last_active_ms = uptime_ms();
+        /* no return: this ACK may already carry the GET */
     }
 
     /* ESTABLISHED */
     if (g_conn.state == TCP_STATE_ESTABLISHED) {
-        if (flags & TCP_RST) { g_conn.state = TCP_STATE_CLOSED; return; }
+        //if (flags & TCP_RST) { g_conn.state = TCP_STATE_CLOSED; return; }
+        if (flags & TCP_RST) { tcp_reset_slot(&g_conn); return; }
         if (flags & TCP_FIN) {
             /* ACK the FIN, then close on our side. */
             g_conn.client_seq = seq + plen + 1;
@@ -263,17 +311,20 @@ void tcp_handle(const uint8_t *p, uint16_t len, uint32_t src_ip, const uint8_t *
         }
 
         if (plen > 0) {
-            //log_write("tcp.h: sending %u bytes...\n", (unsigned)plen);
-            if (g_conn.rx_len + plen > TCP_RX_BUF_SIZE) {
-                /* Overflow: drop the whole connection. */
+            if (seq != g_conn.client_seq) {
+                /* Duplicate or out-of-order segment: ACK current expected seq. */
+                tcp_send_segment(&g_conn, TCP_ACK, 0, 0);
+                return;
+            }
+            if ((uint32_t)g_conn.rx_len + plen > TCP_RX_BUF_SIZE) {
                 tcp_close(&g_conn);
+                tcp_reset_slot(&g_conn);
                 return;
             }
             memcpy(g_conn.rx_buf + g_conn.rx_len, payload, plen);
             g_conn.rx_len = (uint16_t)(g_conn.rx_len + plen);
             g_conn.client_seq = seq + plen;
-
-            /* ACK the data. */
+            g_conn.last_active_ms = uptime_ms();
             tcp_send_segment(&g_conn, TCP_ACK, 0, 0);
 
             /* Complete request? Look for \r\n\r\n. */

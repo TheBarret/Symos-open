@@ -3,14 +3,12 @@
 #include <stdint.h>
 #include <lib/mem.h>
 #include <lib/string.h>
-#include <core/version.h>
+#include <lib/json.h>
 #include <core/kprintf.h>
-#include <core/dev/timer.h>
-#include <core/arch/pmm.h>
-#include <core/arch/heap.h>
-#include <core/services/loop.h>
 #include <core/network/tcp.h>
 #include <core/network/net.h>
+#include <core/network/http.h>
+#include <core/network/status.h>
 #include <core/klog.h>
 #include <core/services/logger.h>
 
@@ -20,26 +18,15 @@ static const char DASHBOARD_HTML[] =
     #include <ext/assets/dashboard.2.inc> /* dashboard templates */
 ;
 
-static const char HTTP_404_BODY[] = "{\"error\":\"not found\"}";
-static const char HTTP_405_BODY[] = "{\"error\":\"method not allowed\"}";
-static const char HTTP_400_BODY[] = "{\"error\":\"bad request\"}";
-static const char HTTP_500_OVERFLOW[] = "{\"error\":\"json buffer overflow\"}";
-
 static char g_body[HTTP_R_BODY];
 static char g_resp[HTTP_R_MAX];
 
-bool send_formatted_response(struct tcp_conn *c,
-                                    int status_code,
-                                    const char *status_text,
-                                    const char *content_type,
-                                    const char *body,
-                                    size_t body_len) {
-    if (!c || !status_text || !content_type) {
-        return false;
-    }
-    if (body_len > 0 && !body) {
-        return false;
-    }
+enum request_kind { REQ_GET, REQ_NOT_GET, REQ_BAD };
+
+/* responses */
+
+static bool send_response(struct tcp_conn *c, int code, const char *reason,
+                          const char *type, const char *body, size_t body_len) {
     int hdr_len = ksnprintf(g_resp, sizeof(g_resp),
         "HTTP/1.0 %d %s\r\n"
         "Content-Type: %s\r\n"
@@ -47,111 +34,102 @@ bool send_formatted_response(struct tcp_conn *c,
         "Cache-Control: no-store\r\n"
         "Connection: close\r\n"
         "\r\n",
-        status_code, status_text, content_type, body_len);
+        code, reason, type, body_len);
 
     if (hdr_len <= 0 || (size_t)hdr_len >= sizeof(g_resp)) {
         log_write("http.c: header formatting failed or truncated (%d)\n", hdr_len);
         return false;
     }
 
-    size_t header_bytes = (size_t)hdr_len;
-    if (body_len > sizeof(g_resp) - header_bytes) {
-        log_write("http.c: response too large (%zu + %zu > %zu)\n",
-                  header_bytes, body_len, sizeof(g_resp));
+    size_t head = (size_t)hdr_len;
+    if (body_len > sizeof(g_resp) - head || head + body_len > UINT16_MAX) {
+        log_write("http.c: response too large (%zu + %zu)\n", head, body_len);
         return false;
     }
 
-    if (body_len > 0) {
-        memcpy(g_resp + header_bytes, body, body_len);
-    }
-
-    size_t total_len = header_bytes + body_len;
-    if (total_len > UINT16_MAX) {
-        log_write("http.c: response exceeds uint16_t tcp_send_bytes limit (%zu)\n", total_len);
-        return false;
-    }
-
-    return tcp_send_chunked(c, g_resp, (uint16_t)total_len);
+    memcpy(g_resp + head, body, body_len);
+    return tcp_send_chunked(c, g_resp, (uint16_t)(head + body_len));
 }
 
-bool parse_request_line(const uint8_t *buf, uint16_t len,
-                               bool *is_get,
-                               const char **path, uint16_t *path_len) {
-    *is_get = false;
-    *path = NULL;
-    *path_len = 0;
-
-    if (!buf || len == 0) {
-        return false;
+static void reply(struct tcp_conn *c, int code, const char *reason,
+                  const char *type, const char *body, size_t body_len) {
+    if (!send_response(c, code, reason, type, body, body_len)) {
+        klog_warning("http: send_response failed\n");
     }
-
-    /* Find end of first line (\r\n or \n) */
-    uint16_t line_end = len;
-    for (uint16_t i = 0; i < len; i++) {
-        if (buf[i] == '\r' || buf[i] == '\n') {
-            line_end = i;
-            break;
-        }
-    }
-
-    /* Check for GET method */
-    if (line_end >= sizeof("GET ") - 1 + 1 &&
-        memcmp(buf, "GET ", sizeof("GET ") - 1) == 0) {
-        *is_get = true;
-        const char *p = (const char *)buf + (sizeof("GET ") - 1);
-        uint16_t rem = (uint16_t)(line_end - (sizeof("GET ") - 1));
-        for (uint16_t i = 0; i < rem; i++) {
-            if (p[i] == ' ') {
-                *path = p;
-                *path_len = i;
-                return (*path_len > 0);
-            }
-        }
-        return false;
-    }
-
-    /* Check if another HTTP verb was used (e.g., POST, HEAD, PUT) */
-    for (uint16_t i = 0; i < line_end; i++) {
-        if (buf[i] == ' ') {
-            return true; /* Valid verb format, but not GET -> 405 */
-        }
-    }
-
-    return false;
 }
 
-void handle_status(struct tcp_conn *c) {
-    struct heap_stats h = heap_get_stats();
-    struct pmm_stats  p = pmm_get_stats();
-    struct loop_stats l = loop_get_stats();
+static void reply_json(struct tcp_conn *c, int code, const char *reason,
+                       const char *body) {
+    reply(c, code, reason, "application/json", body, strlen(body));
+}
 
-    int body_len = ksnprintf(g_body, sizeof(g_body),
-        "{\"kernel\":\"%s\",\"version\":\"%s-%s\","
-        "\"uptime_ms\":%llu,"
-        "\"heap\":{\"used\":%zu,\"free\":%zu,\"chunks\":%zu,\"blocks\":%zu},"
-        "\"pmm\":{\"total\":%zu,\"free\":%zu},"
-        "\"loop\":{\"passes\":%llu,\"halts\":%llu,\"tasks\":%u}}",
-        SYM_BOOTNAME, SYM_VERSION, SYM_VERSION_INFO,
-        (unsigned long long)uptime_ms(),
-        h.bytes_used, h.bytes_free, h.chunks, h.blocks,
-        p.total_frames, p.free_frames,
-        (unsigned long long)l.passes, (unsigned long long)l.halts,
-        (unsigned)l.tasks);
+/* handlers */
 
-    if (body_len <= 0 || (size_t)body_len >= sizeof(g_body)) {
-        log_write("http.c: /status JSON truncated or failed (%d)\n", body_len);
-        if (!send_formatted_response(c, 500, "Internal Server Error",
-                                     "application/json",
-                                     HTTP_500_OVERFLOW, sizeof(HTTP_500_OVERFLOW) - 1)) {
-            klog_warning("http: send_formatted_response failed\n");
-        }
+static void handle_dashboard(struct tcp_conn *c) {
+    reply(c, 200, "OK", "text/html; charset=utf-8", DASHBOARD_HTML, sizeof(DASHBOARD_HTML) - 1);
+}
+
+static void handle_status(struct tcp_conn *c) {
+    struct json j;
+    json_init(&j, g_body, sizeof(g_body));
+
+    if (!status_render(&j)) {
+        log_write("http.c: /status JSON did not fit in %zu bytes\n", sizeof(g_body));
+        reply_json(c, 500, "Internal Server Error", "{\"error\":\"json buffer overflow\"}");
         return;
     }
+    reply(c, 200, "OK", "application/json", j.buf, j.len);
+}
 
-    if (!send_formatted_response(c, 200, "OK", "application/json",
-                                 g_body, (size_t)body_len)) {
-        klog_warning("http: send_formatted_response failed\n");
+static const struct {
+    const char *path;
+    void (*handler)(struct tcp_conn *c);
+} routes[] = {
+    { "/",       handle_dashboard },
+    { "/status", handle_status    },
+};
+
+static void dispatch(struct tcp_conn *c, const char *path, size_t len) {
+    for (size_t i = 0; i < sizeof(routes) / sizeof(routes[0]); i++) {
+        if (strlen(routes[i].path) == len && memcmp(routes[i].path, path, len) == 0) {
+            routes[i].handler(c);
+            return;
+        }
     }
+    reply_json(c, 404, "Not Found", "{\"error\":\"not found\"}");
+}
+
+/* request parsing */
+
+static enum request_kind parse_request_line(const uint8_t *buf, size_t len,
+                                            const char **path, size_t *path_len) {
+    if (!buf) {
+        return REQ_BAD;
+    }
+
+    size_t end = 0;
+    while (end < len && buf[end] != '\r' && buf[end] != '\n') {
+        end++;
+    }
+
+    if (end >= 4 && memcmp(buf, "GET ", 4) == 0) {
+        for (size_t i = 4; i < end; i++) {
+            if (buf[i] == ' ') {
+                *path = (const char *)buf + 4;
+                *path_len = i - 4;
+                return *path_len > 0 ? REQ_GET : REQ_BAD;
+            }
+        }
+        return REQ_BAD;
+    }
+
+    /* Some other verb -> 405; no space at all -> garbage */
+    for (size_t i = 0; i < end; i++) {
+        if (buf[i] == ' ') {
+            return REQ_NOT_GET;
+        }
+    }
+    return REQ_BAD;
 }
 
 void http_handle_request(struct tcp_conn *c) {
@@ -159,46 +137,21 @@ void http_handle_request(struct tcp_conn *c) {
         return;
     }
 
-    //log_write("http.c: request received, rx_len=%u\n", (unsigned)c->rx_len);
-    bool is_get = false;
     const char *path = NULL;
-    uint16_t path_len = 0;
+    size_t path_len = 0;
 
-    if (!parse_request_line(c->rx_buf, c->rx_len, &is_get, &path, &path_len)) {
-        if (!send_formatted_response(c, 400, "Bad Request", "application/json",
-                                     HTTP_400_BODY, sizeof(HTTP_400_BODY) - 1)) {
-            klog_warning("http: send_formatted_response failed\n");
-        }
-        tcp_close(c);
-        return;
+    switch (parse_request_line(c->rx_buf, c->rx_len, &path, &path_len)) {
+    case REQ_GET:
+        dispatch(c, path, path_len);
+        log_write("http.c: GET %.*s\n", (int)path_len, path);
+        break;
+    case REQ_NOT_GET:
+        reply_json(c, 405, "Method Not Allowed", "{\"error\":\"method not allowed\"}");
+        break;
+    case REQ_BAD:
+        reply_json(c, 400, "Bad Request", "{\"error\":\"bad request\"}");
+        break;
     }
 
-    if (!is_get) {
-        if (!send_formatted_response(c, 405, "Method Not Allowed", "application/json",
-                                     HTTP_405_BODY, sizeof(HTTP_405_BODY) - 1)) {
-            klog_warning("http: send_formatted_response failed\n");
-        }
-        tcp_close(c);
-        return;
-    }
-
-    if (path_len == 1 && path[0] == '/') {
-        if (!send_formatted_response(c, 200, "OK",
-                                     "text/html; charset=utf-8",
-                                     DASHBOARD_HTML,
-                                     sizeof(DASHBOARD_HTML) - 1)) {
-            klog_warning("http: send_formatted_response failed\n");
-        }
-    } else if (path_len == sizeof("/status") - 1 &&
-               memcmp(path, "/status", sizeof("/status") - 1) == 0) {
-        handle_status(c);
-    } else {
-        if (!send_formatted_response(c, 404, "Not Found", "application/json",
-                                     HTTP_404_BODY, sizeof(HTTP_404_BODY) - 1)) {
-            klog_warning("http: send_formatted_response failed\n");
-        }
-    }
-
-    log_write("http.c: GET %.*s\n", (int)path_len, path);
     tcp_close(c);
 }

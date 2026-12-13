@@ -1,8 +1,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <lib/mem.h>
-#include <lib/arp.h>
 #include <core/version.h>
+#include <core/network/arp.h>
 #include <core/network/net.h>
 #include <core/network/e1000e.h>
 #include <core/network/ipv4.h>
@@ -61,11 +61,11 @@ bool net_init(void) {
     if (!g_net_task_added) {
         static struct task t_net_drain;
         t_net_drain = (struct task){
-            .name = "NETWORK",
+            .name = "network",
             .run = net_flush,
             .ctx = NULL,
             .budget = 2048,
-            .period = 1,
+            .period = 10,
             .limit_ticks = 0,
         };
         if (loop_add(&t_net_drain)) { g_net_task_added = true; }

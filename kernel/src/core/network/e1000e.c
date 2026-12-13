@@ -1,22 +1,28 @@
 #include <stdbool.h>
 #include <stdint.h>
+
 #include <lib/mem.h>
-#include <lib/arp.h>
+
 #include <core/version.h>
-#include <core/arch/cpu.h>
-#include <core/dev/pci.h>
-#include <core/dev/pcica.h>
-#include <core/network/net.h>
-#include <core/network/mmio.h>
-#include <core/network/e1000e.h>
-#include <core/network/ipv4.h>
 #include <core/kprintf.h>
 #include <core/klog.h>
-#include <core/services/logger.h>
+
 #include <core/arch/heap.h>
 #include <core/arch/pmm.h>
 #include <core/arch/vmm.h>
+#include <core/arch/cpu.h>
+
 #include <core/dev/timer.h>
+#include <core/dev/pci.h>
+#include <core/dev/pcica.h>
+
+#include <core/network/arp.h>
+#include <core/network/net.h>
+//#include <core/network/mmio.h>
+#include <core/network/e1000e.h>
+#include <core/network/ipv4.h>
+
+#include <core/services/mmio.h>
 #include <core/services/logger.h>
 
 /* Primitives:
@@ -119,39 +125,29 @@ bool e1000e_rx_init(struct e1000e *n) {
     const size_t ring_pages = (ring_bytes + PMM_PAGE_SIZE - 1) / PMM_PAGE_SIZE;
     const size_t buf_bytes  = E1000_RX_RING_DESC * E1000_RX_BUF_SIZE;
     const size_t buf_pages  = (buf_bytes + PMM_PAGE_SIZE - 1) / PMM_PAGE_SIZE;
-
     uint64_t ring_phys = pmm_alloc_contig(ring_pages);
     if (!ring_phys) return false;
     uint64_t buf_phys = pmm_alloc_contig(buf_pages);
     if (!buf_phys) { pmm_free(ring_phys, ring_pages); return false; }
-
     n->rx_ring      = (struct e1000_rx_desc *)pmm_phys_to_virt(ring_phys);
     n->rx_ring_phys = ring_phys;
     n->rx_buf       = (uint8_t *)pmm_phys_to_virt(buf_phys);
     n->rx_buf_phys  = buf_phys;
-
     memset(n->rx_ring, 0, ring_bytes);
     memset(n->rx_buf,  0, buf_bytes);
-
     for (uint32_t i = 0; i < E1000_RX_RING_DESC; i++) {
         n->rx_ring[i].addr   = buf_phys + (uint64_t)i * E1000_RX_BUF_SIZE;
         n->rx_ring[i].status = 0;
     }
-
     e1000_wr(n, E1000_RDBAL, (uint32_t)(ring_phys & 0xFFFFFFFFu));
     e1000_wr(n, E1000_RDBAH, (uint32_t)(ring_phys >> 32));
     e1000_wr(n, E1000_RDLEN, (uint32_t)ring_bytes);
     e1000_wr(n, E1000_RDH,   0);
     /* Tail at last descriptor: NIC owns descriptors 0..count-1. */
     e1000_wr(n, E1000_RDT,   E1000_RX_RING_DESC - 1);
-
-    e1000_wr(n, E1000_RCTL,
-             E1000_RCTL_EN | E1000_RCTL_BAM |
-             E1000_RCTL_SZ_2048 | E1000_RCTL_SECRC);
-
+    e1000_wr(n, E1000_RCTL, E1000_RCTL_EN | E1000_RCTL_BAM | E1000_RCTL_SZ_2048 | E1000_RCTL_SECRC);
     n->rx_tail  = 0;
     n->rx_ready = true;
-
     //klog("e1000e.h:     rx ring phys=%llx len=%u RCTL=%x\n",
     //     (unsigned long long)ring_phys,
     //     e1000_rd(n, E1000_RDLEN), e1000_rd(n, E1000_RCTL));
@@ -193,7 +189,7 @@ bool e1000e_rx_poll(struct e1000e *n, void *out, uint16_t *out_len) {
 
 bool e1000e_probe(struct e1000e *n) {
     if (!n) return false;
-    const pci_entry_t *e = pci_catalog_find_id(0x8086, 0x10D3);
+    const pci_entry_t *e = pci_catalog_find_id(E1000_VENDOR, E1000_DEVICE);
     if (!e) return false;
     /* Enable Memory Space + Bus Master in PCI_COMMAND.
      * Devices reset with all decode disabled, and without BusMaster the NIC's
@@ -206,7 +202,7 @@ bool e1000e_probe(struct e1000e *n) {
     if (e->bars[0].is_io || e->bars[0].base == 0) return false;
     n->bar0_phys = e->bars[0].base;
     size_t map_size = e->bars[0].size ? (size_t)e->bars[0].size : 0x20000;
-    uintptr_t v = mmio_map_uc(n->bar0_phys, map_size);
+    uintptr_t v = mmio_map(n->bar0_phys, map_size, E1000_NAME);
     if (!v) return false;
     n->bar0 = v;
 

@@ -8,6 +8,8 @@
 /* Intel 82574L (e1000e family). PCI 8086:10D3. */
 /* codebase: 0.3.0 */
 
+#define E1000_NAME      "Intel(R) PRO/1000E Gigabit Ethernet"
+
 /* register offsets (BAR0) */
 #define E1000_CTRL      0x0000
 #define E1000_STATUS    0x0008

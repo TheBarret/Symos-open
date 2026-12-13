@@ -95,14 +95,6 @@ static void icmp_handle(const uint8_t *p, uint16_t len, uint32_t src_ip) {
 
 /*  IPv4  */
 
-static void ipv4_close_connection(void) {
-    const struct tcp_conn *tc = tcp_current();
-    if (tc != NULL) {
-        bool closed = tcp_close((struct tcp_conn *)tc);
-        (void)closed;
-    }
-}
-
 void ipv4_handle(const uint8_t *p, uint16_t len, const uint8_t *src_mac) {
     if (len < 20) return;
 
@@ -136,7 +128,6 @@ void ipv4_handle(const uint8_t *p, uint16_t len, const uint8_t *src_mac) {
             icmp_handle(payload, plen, src);
             break;
         case IPV4_PROTO_TCP:
-            if (!SYM_USE_HTTP) ipv4_close_connection();
             tcp_handle(payload, plen, src, src_mac);
             break;
         default:
