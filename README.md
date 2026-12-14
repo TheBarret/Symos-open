@@ -38,7 +38,8 @@ The kernel is currently a single-threaded, low-memory environment intended for Q
 The kernel will, if `config.h` has enabled the network, launch a webserver over `http` (no ssl).  
 Browse and navigate to `http://127.0.0.1:8080/` locally or for the raw API `http://127.0.0.1:8080/status`.  
 
-<img width="960" height="652" alt="image" src="https://github.com/user-attachments/assets/bd3a9252-98d1-41af-9986-e69c281d477f" />
+<img width="1371" height="958" alt="image" src="https://github.com/user-attachments/assets/95ed96de-f529-4e0a-8452-d05592dcd3f2" />
+
 
 
 ## Building and running
