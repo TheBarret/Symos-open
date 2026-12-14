@@ -223,13 +223,13 @@ void tcp_handle(const uint8_t *p, uint16_t len, uint32_t src_ip, const uint8_t *
 
     if (len < T_HDR_MIN) return;
 
-    /* Verify TCP checksum before any connection-state mutation (#31).
+    /* Verify TCP checksum before any connection-state mutation.
      * `len` is the IPv4 payload length (not the Ethernet frame length). */
     if (tcp_checksum(src_ip, net_our_ip(), p, len) != 0) {
         static bool warned;
         if (!warned) {
             warned = true;
-            klog_warning("tcp: bad checksum, segment dropped\n");
+            log_write("tcp: bad checksum detected, dropping...\n");
         }
         return;
     }
@@ -246,18 +246,10 @@ void tcp_handle(const uint8_t *p, uint16_t len, uint32_t src_ip, const uint8_t *
 
     const uint8_t *payload = p + data_off;
     uint16_t       plen    = (uint16_t)(len - data_off);
-    //log_write("tcp.h: dispatching src=%u, dst=%u, seq=%u, ack=%u, flags=%u\n",
-    //         (unsigned)src_port,(unsigned)dst_port,
-    //        (unsigned)seq,(unsigned)ack,
-    //         (unsigned)flags);
 
     /* We only deal with NET_LOCAL_PORT:http; other ports are dropped */
     if (dst_port != NET_LOCAL_PORT) {
-        /* If it's an attempted connection to another port, RST it. */
-        //if (flags & TCP_SYN) {
-        //    log_write("tcp.h: connection flags: %u\n", (unsigned)flags);
-        //}
-        log_write("tcp.h: dropping connection\n");
+        log_write("tcp.h: service port mismatch, dropping...\n");
         return;
     }
 
@@ -271,23 +263,16 @@ void tcp_handle(const uint8_t *p, uint16_t len, uint32_t src_ip, const uint8_t *
         g_conn.local_port  = dst_port;
         g_conn.client_isn  = seq;
         g_conn.client_seq  = seq + 1;
-        g_conn.our_isn     = 0x10000000u + (uint32_t)uptime_ms();
+        g_conn.our_isn     = TCP_DEFAULT_ISN + (uint32_t)uptime_ms();
         g_conn.our_seq     = g_conn.our_isn;
         g_conn.rx_len      = 0;
         g_conn.state       = TCP_STATE_SYN_RCVD;
         tcp_send_segment(&g_conn, TCP_SYN | TCP_ACK, 0, 0);
-        //log_write("tcp.h: sending %u bytes, rx_len = %u\n", (unsigned)plen, (unsigned)g_conn.rx_len);
         return;
     }
 
     /* Not closed: match the client. */
-    if (g_conn.client_ip != src_ip || g_conn.client_port != src_port) {
-        klog_warning("tcp.h: unexpected endpoint: src=%u, port=%u\n",
-            (unsigned)g_conn.client_ip, (unsigned)g_conn.client_port);
-        log_write("tcp.h: unexpected endpoint: src=%u, port=%u\n",
-            (unsigned)g_conn.client_ip, (unsigned)g_conn.client_port);
-        return;
-    }
+    if (g_conn.client_ip != src_ip || g_conn.client_port != src_port) { return;  }
 
     /* TCP_STATE_SYN_RCVD: wait for the ACK of our SYN-ACK */
     if (g_conn.state == TCP_STATE_SYN_RCVD) {
