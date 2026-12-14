@@ -27,10 +27,6 @@ The kernel is currently a single-threaded, low-memory environment intended for Q
 
 <img width="1186" height="763" alt="image" src="https://github.com/user-attachments/assets/2ad992e7-8283-45ca-87e7-24730dc8a05f" />
 
-<img width="1286" height="863" alt="image" src="https://github.com/user-attachments/assets/3bb152b8-8fcd-477c-934e-c85260d14bb4" />
-
-<img width="1186" height="763" alt="image" src="https://github.com/user-attachments/assets/a6dfae28-db2a-4276-adeb-639fb03d52f8" />
-
 ### Web-based system monitor
 
 *Caution: The kernel is not designed to be exposed on the public internet, only LAN!*  
