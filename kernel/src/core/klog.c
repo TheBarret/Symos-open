@@ -20,14 +20,7 @@ void klog_init(void) {
     klog_tsc_hz = cpu_tsc_hz();
     klog_tsc_ready = true;
     klog_last_tsc = rdtsc();    /* first line reads [+0] */
-    if (klog_tsc_hz) {
-        kprintf("klog_init(): TSC Found, %llu MHz\n", (unsigned long long)(klog_tsc_hz / 1000000));
-    } else {
-        klog_tsc_hz = 2500000000ull;    /* 2.5 GHz fallback, best-effort */
-#ifdef SYM_MEMDEBUG
-        kprintf("klog_init(): TSC not found (fallback: 2.5 Ghz)\n");
-#endif
-    }
+    if (klog_tsc_hz == 0) { klog_tsc_hz = SYM_TSC_FALLBACK; } /* avoid 0 hz */
 }
 static void klog_emit(const char *tag, const char *fmt, va_list ap) {
     if (klog_tsc_enabled) {

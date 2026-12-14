@@ -44,7 +44,7 @@ static int tokenize(char *line, char **argv, int max) {
 
 /*  one line  */
 
-static void run_line(char *line) {
+void run_line(char *line) {
     char *argv[SHELL_ARG_MAX + 1];
     int argc = tokenize(line, argv, SHELL_ARG_MAX);
     if (argc < 0) {

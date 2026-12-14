@@ -13,7 +13,6 @@
 #define SYM_USE_PCI         true   /* start PCI probe */
 #define SYM_USE_NET         true  /* start nic, arp, tcp, ipv4, http server (requires PCI) */
 #define SYM_SHOW_BOOTLOG    true   /* verbosity, echo bootlog */
-#define SYM_SHOW_CONFIG     false  /* verbosity, echo config.h  */
 
 /* cpu features */
 #define CPU_USE_SSE         false   /* sse, primairly required by gfx */
@@ -208,9 +207,10 @@ enum ext_prio {
 #define TCP_IDLE_MS       5000u
 #define TCP_SYNACK_RTO_MS 500u
 #define TCP_SYNACK_MAX_RT 3u
+#define TCP_DEFAULT_ISN   0x10000000u   /* CONNECTION ISN + (uint32_t)uptime_ms(); */
 
 
-/* HTTP settings
+/* HTTP server
  * ref: /core/network/http.h
  *
  * HTTP_R_BODY must hold the /status JSON. Worst-case sketch with a long
@@ -218,8 +218,9 @@ enum ext_prio {
  * + 8×20-digit counters + 1×10-digit tasks ≈ 430 bytes. 2048 is the
  * documented floor (#50/#51) with headroom for growth.
  */
-#define HTTP_R_BODY     4096u    /* API status buffer */
-#define HTTP_R_MAX      16384u   /* full response: headers + body */
+#define HTTP_DASHBOARD  "/boot/dashboard.html" /* html template */
+#define HTTP_R_BODY     8192u    /* API status buffer */
+#define HTTP_R_MAX      65535u   /* full response: headers + body */
 
 
 /* Fail at build */

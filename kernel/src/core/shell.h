@@ -22,6 +22,9 @@ void shell_init(void);
  * false if it just executed a command and the loop should maybe redraw. */
 void shell_tick(char c);
 
+/* main parser */
+void run_line(char *line);
+
 /* Legacy blocking loop. Never returns. */
 __attribute__((noreturn))
 void shell_run(void);
