@@ -14,6 +14,7 @@
 #include <core/kprintf.h>
 #include <flanterm.h>
 #include <core/services/loop.h>
+#include <core/services/logger.h>
 #include <ext/fbcon/fbcon.h>
 #include <ext/fbcon/tui.h>
 
@@ -186,8 +187,8 @@ static void tui_write(const char *buf, size_t len) {
     for (size_t i = 0; i < len; i++) feed((uint8_t)buf[i]);
     paint();
 }
-
-static const struct console_sink tui_sink = { "tui", tui_write };
+/* console back-end */
+static const struct port_output tui_sink = { "flanterm.tui", tui_write };
 
 /* file list: the root directory, as of the last tui_init() */
 
@@ -248,6 +249,27 @@ static void tui_update_metrics(void) {
     }
 }
 
+/* marquee */
+static char   g_marquee[128];     /* text of the last log line */
+static uint32_t g_marquee_off;    /* scroll offset, 0..len+gap */
+static uint32_t g_marquee_len;    /* cached strlen(g_marquee) */
+
+static void tui_pull_log_line(void) {
+    char tmp[sizeof g_marquee];
+    size_t n = log_last_line(tmp, sizeof tmp);
+    if (n == 0) {                 /* nothing available: blank the slot */
+        g_marquee[0] = '\0';
+        g_marquee_len = 0;
+        g_marquee_off = 0;
+        return;
+    }
+    if (n != g_marquee_len || memcmp(tmp, g_marquee, n) != 0) {
+        memcpy(g_marquee, tmp, n + 1);
+        g_marquee_len = (uint32_t)n;
+        g_marquee_off = 0;        /* restart scroll when the message changes */
+    }
+}
+
 static void tui_draw_headers(void) {
     if (!active || fbcon_get_term() == NULL) return;
 
@@ -255,21 +277,32 @@ static void tui_draw_headers(void) {
     uint32_t fw = cols - side_w - 1;
     if (fw < 14 || rows < 5) return;
 
-    uint32_t max_len = fw - 4;
-    size_t hdr_len = 0;
-    while (g_tui_header[hdr_len] != '\0') {
-        hdr_len++;
-    }
-    if (hdr_len > max_len) {
-        hdr_len = max_len;
-    }
+    uint32_t slot_w = fw - 4;          /* cells available inside the frame */
+    uint32_t start  = fx + 2;
 
-    /* draw only the active metrics string; leave surrounding border cells untouched */
-    uint32_t slot_start = fx + 2;
+    /* Clear the slot so stale glyphs never linger */
     fbcon_fg_reset();
-    for (uint32_t i = 0; i < hdr_len; i++) {
-        char ch[2] = { g_tui_header[i], '\0' };
-        at(slot_start + i, 0, ch);
+    for (uint32_t i = 0; i < slot_w; i++) at(start + i, 0, " ");
+
+    if (g_marquee_len == 0) {
+        /* nothing to show; leave the slot blank */
+    } else {
+        /* classic ticker: text, a gap, then loop */
+        const char gap[] = "   ***   ";
+        uint32_t gap_len = sizeof(gap) - 1;
+        uint32_t period  = g_marquee_len + gap_len;
+        uint32_t off     = g_marquee_off % period;
+
+        for (uint32_t i = 0; i < slot_w; i++) {
+            uint32_t p = (off + i) % period;
+            char ch;
+            if (p < g_marquee_len)      ch = g_marquee[p];
+            else if (p < period)        ch = gap[p - g_marquee_len];
+            else                        ch = ' ';
+            if (ch == '\0') ch = ' ';
+            char s[2] = { ch, '\0' };
+            at(start + i, 0, s);
+        }
     }
 
     fbcon_cursor_set(pane_x + (col < pane_w ? col : pane_w - 1), rows - 2);
@@ -279,7 +312,15 @@ static void tui_draw_headers(void) {
 static uint32_t tui_refresh(void *ctx, uint32_t budget) {
     (void)ctx;
     (void)budget;
-    tui_update_metrics();
+
+    tui_pull_log_line();
+
+    if (g_marquee_len > 0) {
+        uint32_t gap_len = sizeof("   ***   ") - 1;
+        uint32_t period  = g_marquee_len + gap_len;
+        g_marquee_off = (g_marquee_off + 1) % period;
+    }
+
     tui_draw_headers();
     return 1;
 }
@@ -322,11 +363,11 @@ int tui_init(void) {
     if (!g_tui_enabled) {
         static struct task t_uptime;
         t_uptime = (struct task){
-            .name = "tui",
+            .name = "flanterm",
             .run = tui_refresh,
             .ctx = NULL,
             .budget = 16,
-            .period = 120,
+            .period = 1000,
             .limit_ticks = 0,
         };
         if (loop_add(&t_uptime)) { g_tui_enabled = true; }

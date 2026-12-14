@@ -135,7 +135,7 @@ static void fbcon_write(const char *buf, size_t len) {
     flanterm_write(term, buf + start, len - start);
 }
 /* front-end */
-static const struct console_sink fbcon_sink = { "fbcon", fbcon_write };
+static const struct port_output fbcon_sink = { "flanterm", fbcon_write };
 
 /* init */
 static int fbcon_allocate(void) {
