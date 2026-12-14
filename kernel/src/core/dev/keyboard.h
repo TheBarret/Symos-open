@@ -57,5 +57,13 @@ enum kbd_event kbd_poll(char *out);
 char kbd_getchar(void);
 enum kbd_event kbd_wait(char *out);
 
+/* bus back-end */
+
+struct port_input {
+    const char *name;
+    enum kbd_event (*poll)(char *out);
+    char (*getchar)(void);
+    enum kbd_event (*wait)(char *out);
+};
 
 #endif

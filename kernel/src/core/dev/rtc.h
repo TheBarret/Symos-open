@@ -41,4 +41,14 @@ int      rtc_set_unixtime(uint64_t unix_time);
 
 void rtc_init(void);
 
+/* bus back-end */
+
+struct port_clock {
+    const char *name;
+    int      (*gettime)(rtc_time_t *dt);
+    int      (*settime)(const rtc_time_t *dt);
+    uint64_t (*get_unixtime)(void);
+    int      (*set_unixtime)(uint64_t unix_time);
+};
+
 #endif

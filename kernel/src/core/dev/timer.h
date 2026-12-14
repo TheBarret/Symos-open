@@ -93,4 +93,16 @@ uint64_t timer_divisor(void);       /* the PIT divisor actually programmed */
 size_t   timer_tasks_active(void);  /* slots with id != 0 */
 size_t   timer_tasks_pending(void); /* slots with active && ready, awaiting drain */
 
+/* bus back-end */
+
+struct port_timer {
+    const char *name;
+    uint32_t (*hz)(void);                 /* timer_hz         */
+    uint64_t (*ticks)(void);              /* timer_ticks      */
+    uint64_t (*uptime_ms)(void);          /* uptime_ms        */
+    void     (*sleep_ms)(uint64_t ms);    /* timer_sleep_ms   */
+    int      (*after)(uint64_t ms, void (*cb)(void *), void *arg);  /* timer_after */
+    int      (*cancel)(int id);           /* timer_cancel     */
+};
+
 #endif /* CORE_TIMER_H */

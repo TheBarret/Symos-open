@@ -2,6 +2,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <core/version.h>
+#include <core/bus.h>
 #include <core/dev/console.h>
 
 /* codebase: 0.2.0 */
@@ -12,7 +13,7 @@
  * - ext/fbcon/fbcon.c
  */
 
-static const struct console_sink *consoles[CONSOLE_MAX];
+static const struct port_output *consoles[CONSOLE_MAX];
 static size_t console_count;
 
 /* Ring buffer for retaining recent kernel log history. */
@@ -20,7 +21,7 @@ static char log_buf[LOG_SIZE];
 static size_t log_head;
 static bool log_wrapped;
 
-int console_register(const struct console_sink *sink) {
+int console_register(const struct port_output *sink) {
     if (sink == NULL) {
         return CONSOLE_INVALID;
     }
@@ -52,3 +53,15 @@ void console_write(const char *buf, size_t len) {
 }
 
 void console_putc(char c) { console_write(&c, 1); }
+
+size_t console_snapshot(char *out, size_t cap) {
+    if (cap == 0) return 0;
+    size_t n = 0;
+    size_t start = log_wrapped ? log_head : 0;
+    size_t count = log_wrapped ? LOG_SIZE : log_head;
+    for (size_t i = 0; i < count && n + 1 < cap; i++) {
+        out[n++] = log_buf[(start + i) % LOG_SIZE];
+    }
+    out[n] = '\0';
+    return n;
+}
