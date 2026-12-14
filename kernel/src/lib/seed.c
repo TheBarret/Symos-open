@@ -105,7 +105,7 @@ void seed_init(void) {
 
 void seed_refresh(enum seed_refresh_kind kind) {
     if (kind == SEED_Q_STIR) {
-        log_write("seed.h: generating new seed (soft)\n");
+        log_write("seed.h: stirring seed pool\n");
         pool_stir();
         return;
     }
@@ -115,7 +115,7 @@ void seed_refresh(enum seed_refresh_kind kind) {
     g_tail = 0;
     g_have = SEED_RING_SIZE;
     pool_stir();
-    log_write("seed.h: generating new seed (hw+soft)\n");
+    log_write("seed.h: generating new pool\n");
 }
 
 void seed_stir(void) { seed_refresh(SEED_Q_STIR); }

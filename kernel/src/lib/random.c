@@ -109,3 +109,20 @@ uint8_t  rnd32_ring_byte(uint32_t off) {
     return g_ring32[off];
 }
 uint64_t rnd32_count(void) { return g_count32; }
+
+void rnd64_fill(void *out, size_t n) {
+    uint8_t *p = (uint8_t *)out;
+    while (n >= 4) {
+        uint32_t w = rnd32_next();
+        p[0] = (uint8_t)(w      );
+        p[1] = (uint8_t)(w >>  8);
+        p[2] = (uint8_t)(w >> 16);
+        p[3] = (uint8_t)(w >> 24);
+        p += 4; n -= 4;
+    }
+    if (n) {
+        uint32_t w = rnd32_next();
+        for (size_t i = 0; i < n; i++)
+            p[i] = (uint8_t)(w >> (8 * i));
+    }
+}
