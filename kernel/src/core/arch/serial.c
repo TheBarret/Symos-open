@@ -83,7 +83,7 @@ static void serial_write(const char *buf, size_t len) {
     }
 }
 
-static const struct console_sink serial_sink = {
+static const struct port_output serial_sink = {
     .name  = "serial",
     .write = serial_write
 };
