@@ -106,7 +106,7 @@ void mmio_release(uintptr_t va) {
 }
 
 void mmio_dump(void) {
-    log_write("mmio_dump(0x%llx..0x%llx)\n",
+    log_write("mmio.h: mmio_dump(0x%llx..0x%llx)\n",
          (unsigned long long)MMIO_WINDOW_BASE,
          (unsigned long long)(MMIO_WINDOW_BASE + MMIO_WINDOW_SIZE));
     for (size_t i = 0; i < MMIO_MAX_REGIONS; i++) {

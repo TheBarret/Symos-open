@@ -7,7 +7,6 @@
 
 struct pk_module {
     const char *path;      /* module_path as written in limine.conf  */
-    //const char *cmdline;   /* module_cmdline (NULL if absent)        */
     const void *data;      /* kernel VA, Limine-owned, read-only     */
     uint64_t    size;      /* bytes                                  */
 };

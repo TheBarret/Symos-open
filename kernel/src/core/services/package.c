@@ -6,6 +6,7 @@
 #include <lib/string.h>
 #include <core/version.h>
 #include <core/services/package.h>
+#include <core/services/logger.h>
 
 
 __attribute__((used, section(".limine_requests")))
@@ -20,6 +21,7 @@ int pk_count(void) {
 }
 
 const struct pk_module *pk_get(int index) {
+    log_write("package.h: pk_get(index=%i)\n", (signed)index);
     static struct pk_module out;
     if (!mod_req.response) return NULL;
     if (index < 0 || (uint64_t)index >= mod_req.response->module_count) return NULL;
@@ -32,9 +34,11 @@ const struct pk_module *pk_get(int index) {
 
 const struct pk_module *pk_find(const char *path) {
     int n = pk_count();
+    log_write("package.h: pk_find(module=%s)\n", path);
     for (int i = 0; i < n; i++) {
         const struct pk_module *m = pk_get(i);
         if (m && m->path && strcmp(m->path, path) == 0) return m;
     }
+    log_write("package.h: could not find module %s\n", path);
     return NULL;
 }

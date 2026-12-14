@@ -6,7 +6,9 @@
 #include <core/version.h>
 #include <core/arch/cpu.h>
 #include <core/dev/keyboard.h>
+#include <core/dev/console.h>
 #include <core/dev/timer.h>
+#include <core/dev/vfs.h>
 #include <core/dev/rtc.h>
 #include <core/dev/pci.h>
 #include <core/dev/pcica.h>
@@ -20,14 +22,21 @@
 #include <core/shell.h>
 #include <core/ext.h>
 #include <core/cmd.h>
+#include <core/bus.h>
 #include <core/services/mmio.h>
 #include <core/services/logger.h>
 #include <core/services/loop.h>
 #include <core/services/machine.h>
 
+/* machine.h is a bootstrapping and final approach loader for the kernel */
+
 /* codebase: 0.3.0 */
 
-/* Loop.h back-end */
+
+/* ********************************************************************** */
+/* Primary tasks: timer.h, keyboard.h and shell.h are essential sub-systems,
+ * these should always go first, and have a period budget of around 10 ~ 20ms.
+ */
 
 static uint32_t run_drain(void *ctx, uint32_t budget) {
     (void)ctx; (void)budget;
@@ -48,8 +57,8 @@ static struct task g_tasks[] = {
     { .name = "timers", .run = run_drain, .budget = 16,  .period = 20 },
     { .name = "kbdpoll", .run = run_input, .budget = 16,  .period = 30 },
 };
-
-/* Helpers, Library, Preq's, Initializers */
+/* ********************************************************************** */
+/* Gathers cpu info and logs them to logger.h */
 
 static void print_machine_info(void) {
     const struct cpu_info *cpu_metadata;
@@ -62,29 +71,134 @@ static void print_machine_info(void) {
     log_write("virtualised      : %s\n", cpu_is_virtualised() ? "true" : "false");
     log_write("TSC              : %luHz (%s)\n", (unsigned long)cpu_tsc_hz_v, cpu_tsc_source_name());
 }
-static void print_config(void) {
-    if (!SYM_SHOW_CONFIG) return;
-    log_write("config.h\n");
-    log_write(" PMM_PAGE_SIZE   : %u\n", (unsigned)PMM_PAGE_SIZE);
-    log_write(" VMM_PAGE_SIZE   : %u\n", (unsigned)VMM_PAGE_SIZE);
-    log_write(" HEAP_CHUNK_SIZE : %u\n", (unsigned)HEAP_CHUNK_SIZE);
-    log_write(" HEAP_ALIGN      : %u\n", (unsigned)HEAP_ALIGN);
-    log_write(" TIMER_HZ        : %u\n", (unsigned)TIMER_HZ);
-    log_write(" PIT_FREQ        : %llu\n",(unsigned long)PIT_FREQ);
-    log_write(" TIMER_DIVISOR   : %u\n", (unsigned)timer_divisor());
-    log_write(" KBD_SPIN_LIMIT  : %u\n", (unsigned)KBD_SPIN_LIMIT);
-    log_write(" KBD_RING_SIZE   : %u\n", (unsigned)KBD_RING_SIZE);
-    log_write(" KBD_PUBLISH_MS  : %u\n", (unsigned)KBD_PUBLISH_MS);
-    log_write(" SHELL_LINE_MAX  : %u\n", (unsigned)SHELL_LINE_MAX);
-    log_write(" SHELL_ARG_MAX   : %u\n", (unsigned)SHELL_ARG_MAX);
-    log_write(" TOK_MAX         : %u\n", (unsigned)TOK_MAX);
-    log_write(" CMD_MAX_ARGS    : %u\n", (unsigned)CMD_MAX_ARGS);
-    log_write(" CONSOLE_MAX     : %u\n", (unsigned)CONSOLE_MAX);
-    log_write(" LOG_SIZE        : %u\n", (unsigned)LOG_SIZE);
-    log_write(" VFS_PATH_MAX    : %u\n", (unsigned)VFS_PATH_MAX);
-    log_write(" VFS_NAME_MAX    : %u\n", (unsigned)VFS_NAME_MAX);
-    log_write(" LOOP_MAX_TASKS  : %u\n", (unsigned)LOOP_MAX_TASKS);
+
+/* ********************************************************************** */
+/* bus.h hot-wires all `/dev` subsystems to an unified standard convention:
+ * - output     : *std_output(void);  (console driver, with multiple sinks)
+ * - input      : *std_input(void);   (keyboard driver)
+ * - timer      : *std_timer(void);   (pit driver, programmable interrupts)
+ * - clock      : *std_clock(void);   (cmos, RTC driver)
+ * - storage    : *std_storage(void); (ramfs driver)
+ * - auxiliary  : *std_aux(void);     (entropy driver)
+ *
+ */
+
+static const struct port_output output_ops = {
+    .name = "screen",
+    .write = console_write,
+};
+
+static const struct port_input input_ops = {
+    .name    = "keyboard",
+    .poll    = kbd_poll,
+    .getchar = kbd_getchar,
+    .wait    = kbd_wait,
+};
+
+static const struct port_timer timer_ops = {
+    .name      = "pit",
+    .hz        = timer_hz,
+    .ticks     = timer_ticks,
+    .uptime_ms = uptime_ms,
+    .sleep_ms  = timer_sleep_ms,
+    .after     = timer_after,
+    .cancel    = timer_cancel,
+};
+
+static const struct port_clock rtc_ops = {
+    .name         = "cmos",
+    .gettime      = rtc_gettime,
+    .settime      = rtc_settime,
+    .get_unixtime = rtc_get_unixtime,
+    .set_unixtime = rtc_set_unixtime,
+};
+
+static const struct port_storage vfs_ops = {
+    .name    = "ramfs",
+    .open    = vfs_open,
+    .close   = vfs_close,
+    .read    = vfs_read,
+    .write   = vfs_write,
+    .lseek   = vfs_lseek,
+    .mkdir   = vfs_mkdir,
+    .unlink  = vfs_unlink,
+    .stat    = vfs_stat,
+    .readdir = vfs_readdir,
+};
+
+static const struct port_auxiliary aux_ops = {
+    .name   = "random",
+    .next16 = rnd16_next,
+    .next32 = rnd32_next,
+    .bytes  = rnd64_fill,
+};
+
+static bool load_bus_classes(void) {
+    /* console */
+    struct bus_device devoutput = {
+        .name    = "output",
+        .class   = BUS_CLASS_OUTPUT,
+        .version = BUS_ABI_VERSION,
+        .tag     = seed_pop(SEED_TAG_RND64),
+        .ops     = &output_ops,
+    };
+    if (bus_register(&devoutput) != 0) { return false; }
+    /* keyboard */
+    struct bus_device devinput = {
+        .name    = "input",
+        .class   = BUS_CLASS_INPUT,
+        .version = BUS_ABI_VERSION,
+        .tag     = seed_pop(SEED_TAG_RND64),
+        .ops     = &input_ops,
+    };
+    if (bus_register(&devinput) != 0) { return false; }
+    /* timer */
+    struct bus_device devpit = {
+        .name    = "pit",
+        .class   = BUS_CLASS_TIMER,
+        .version = BUS_ABI_VERSION,
+        .tag     = seed_pop(SEED_TAG_RND64),
+        .ops     = &timer_ops,
+    };
+    if (bus_register(&devpit) != 0) { return false; }
+    /* clock */
+    struct bus_device devcmos = {
+        .name    = "cmos",
+        .class   = BUS_CLASS_CLOCK,
+        .version = BUS_ABI_VERSION,
+        .tag     = seed_pop(SEED_TAG_RND64),
+        .ops     = &rtc_ops,
+    };
+    if (bus_register(&devcmos) != 0) { return false; }
+    /* storage */
+    struct bus_device devramfs = {
+        .name    = "ramfs",
+        .class   = BUS_CLASS_STORAGE,
+        .version = BUS_ABI_VERSION,
+        .tag     = seed_pop(SEED_TAG_RND64),
+        .ops     = &vfs_ops,
+    };
+    if (bus_register(&devramfs) != 0) { return false; }
+    /* aux */
+    struct bus_device devaux = {
+        .name    = "random",
+        .class   = BUS_CLASS_AUXILIARY,
+        .version = BUS_ABI_VERSION,
+        .tag     = seed_pop(SEED_TAG_RND64),
+        .ops     = &aux_ops,
+    };
+    if (bus_register(&devaux) != 0) { return false; }
+    return true;
 }
+
+static bool load_bus(void) {
+    bus_init();
+    if (!load_bus_classes()) { klog_error("load_bus_classes() failed\n"); }
+    seed_refresh(SEED_Q_HW); /* refresh seed provider */
+    return true;
+}
+/* ********************************************************************** */
+/* network layers */
 
 static bool load_net_init(void) {
     log_write("net.h: net_init()\n");
@@ -104,14 +218,19 @@ static bool load_net_init(void) {
     return false;
 }
 
+/* ********************************************************************** */
+/* discrete library, feature initializers */
+
 static void load_lib_init(void) {
     if (CPU_USE_SSE) { cpu_feature_enable(CPU_F_SSE); }     /* enable SSE */
-
     seed_init();    /* 64bit seed pool */
     rnd16_reset();  /* 16bit prng provider */
     rnd32_reset();  /* 32bit prng provider */
+    rnd16_next();   /* warm up */
+    rnd32_next();   /* warm up */
 }
 
+/* ********************************************************************** */
 /* interface */
 
 bool machine_can_run(void) {
@@ -139,7 +258,6 @@ void machine_bootstrap(void) {
     /* open log file */
     log_open("/kernel.log");
     print_machine_info();
-    print_config();
     /* pci discovery probe */
     if (SYM_USE_PCI) {
         if (pci_discover()) {
@@ -150,8 +268,10 @@ void machine_bootstrap(void) {
         mmio_dump();
     }
     load_lib_init();            // seed.h, random.h initializers
+    load_bus();                 /* bus init */
     ext_init_all();             // extension dispatcher
     cmd_selfcheck();            // command table, self-test
+
     klog_info("Loading complete, ext=%zu, commands=%zu\n", ext_count(), cmd_count());
     shell_init();               // init shell loop
 }

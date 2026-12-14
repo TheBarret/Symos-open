@@ -1,4 +1,5 @@
 #include <stdarg.h>
+#include <lib/mem.h>
 #include <core/version.h>
 #include <core/dev/vfs.h>
 #include <core/kprintf.h>
@@ -76,4 +77,33 @@ int log_write(const char *fmt, ...) {
 
     long w = vfs_write(e_node, log_buffer, total);
     return (w == (long)total) ? 0 : -1;
+}
+
+/* Copy the most recent complete line (without the trailing '\n') into dst.
+ * Returns the number of bytes written (0 if no line is available).
+ * Safe to call from any task context; does no I/O. */
+size_t log_last_line(char *dst, size_t cap) {
+    if (!dst || cap == 0) return 0;
+
+    if (!e_open || !e_node) { dst[0] = '\0'; return 0; }
+
+    /* log_buffer holds "[ticks] ...body\n" for the last write; find the
+     * last '\n' and treat everything between the previous '\n' and it as
+     * the line. For the common single-line case this is the whole buffer. */
+    size_t len = 0;
+    while (len < sizeof log_buffer && log_buffer[len] != '\0') len++;
+    /* trim trailing newline(s) */
+    while (len > 0 && (log_buffer[len - 1] == '\n' || log_buffer[len - 1] == '\r')) len--;
+    if (len == 0) { dst[0] = '\0'; return 0; }
+
+    /* take the last physical line only */
+    size_t start = 0;
+    for (size_t i = len; i-- > 0; ) {
+        if (log_buffer[i] == '\n') { start = i + 1; break; }
+    }
+    size_t n = len - start;
+    if (n >= cap) n = cap - 1;
+    memcpy(dst, log_buffer + start, n);
+    dst[n] = '\0';
+    return n;
 }

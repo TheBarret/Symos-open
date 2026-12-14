@@ -9,5 +9,6 @@
 bool log_open(const char *path);
 bool log_close(void);
 int log_write(const char *fmt, ...);
+size_t log_last_line(char *dst, size_t cap);
 
 #endif
