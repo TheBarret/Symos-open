@@ -24,8 +24,8 @@ The kernel is currently a single-threaded, low-memory environment intended for Q
 ### Boot flow
 ```
     kmain
-     ├─ Stage 1: boot_protocol_ok → klog → serial → gdt → idt → pmm → vmm → heap
-     │           → pic → timer → cpu_sti → vfs → rtc
+     ├─ Stage 1: boot_protocol_ok?
+     |                ↳ → klog → serial → gdt → idt → pmm → vmm → heap → pic → timer → cpu_sti → vfs → rtc
      ├─ Stage 2: machine_bootstrap
      │           ├─ kbd_init (halt if none)
      │           ├─ log_open(/kernel.log), print_machine_info
