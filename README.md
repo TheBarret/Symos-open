@@ -21,6 +21,23 @@ Symos-open is a **hobby project maintained as one continuous open experiment**, 
 
 The kernel is currently a single-threaded, low-memory environment intended for QEMU and other experimental virtualized or physical setups. It has no POSIX process model or general userspace ABI, and networking and hardware support are limited to the implementations in this repository.
 
+### Boot flow
+```
+    kmain
+     ├─ Stage 1: boot_protocol_ok → klog → serial → gdt → idt → pmm → vmm → heap
+     │           → pic → timer → cpu_sti → vfs → rtc
+     ├─ Stage 2: machine_bootstrap
+     │           ├─ kbd_init (halt if none)
+     │           ├─ log_open(/kernel.log), print_machine_info
+     │           ├─ pci_discover → catalog_build/report → load_net_init (if SYM_USE_NET)
+     │           │     └─ net_init → net_selftest (ARP) + net_selftest_ipv4 (ICMP)
+     │           ├─ load_lib_init (seed, rnd16/32)
+     │           ├─ load_bus (bus_init + register 6 classes)
+     │           ├─ ext_init_all
+     │           └─ cmd_selfcheck
+     └─ Stage 3: machine_welcome → machine_can_run → loop_run(cpu_sti_hlt)
+```
+
 ## Screenshots
 
 ### Kernel console
