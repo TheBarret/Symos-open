@@ -9,7 +9,7 @@
 /* incorrect settings can result in unpredictable behaviors!  */
 
 /* machine.h general settings */
-#define SYM_USE_TCON        true   /* TUI console (fbcon extension) */
+#define SYM_USE_TCON        false   /* TUI console (fbcon extension) */
 #define SYM_USE_PCI         true   /* start PCI probe */
 #define SYM_USE_NET         true  /* start nic, arp, tcp, ipv4, http server (requires PCI) */
 #define SYM_SHOW_BOOTLOG    true   /* verbosity, echo bootlog */
@@ -122,12 +122,12 @@
  * Extension load priority table
  */
 enum ext_prio {
-    EXT_PRIO_ALWAYS_FIRST   = 0,   // Always first in-line
+    EXT_PRIO_ALWAYS_FIRST   = 5,   // Always first in-line
     EXT_PRIO_CONSOLE        = 10,  // Output backends
-    EXT_PRIO_DRIVER         = 10,  // Hardware drivers
+    EXT_PRIO_DRIVER         = 15,  // Hardware drivers
     EXT_PRIO_FS             = 20,  // Filesystem
-    EXT_PRIO_SERVICE        = 30,  // Shell applications
-    EXT_PRIO_APPLET         = 40,  // Extension applications
+    EXT_PRIO_SERVICE        = 25,  // Shell applications
+    EXT_PRIO_APPLET         = 30,  // Extension applications
 };
 
 /* Thread manager settings
@@ -167,26 +167,31 @@ enum ext_prio {
 #define NET_IP4(a,b,c,d) ((((uint32_t)(a) & 0xFFu) << 24) | (((uint32_t)(b) & 0xFFu) << 16) | (((uint32_t)(c) & 0xFFu) <<  8) |  ((uint32_t)(d) & 0xFFu))
 #define NET_OUR_IP          NET_IP4(10, 0, 2, 15)   /* 10.0.2.15 */
 #define NET_GATEWAY_IP      NET_IP4(10, 0, 2, 2)    /* 10.0.2.2  */
-#define NET_MTU             1500u
+#define NET_MTU             1500u       /* default */
 #define NET_FRAME_MAX       2048u
-#define NET_LOCAL_PORT      80u
+#define NET_LOCAL_PORT      80u         /* http service port */
 #define NET_TCP_MSS         1400u
+#define NET_FLUSH_PERIOD    10u         /* thread network flush period in ms allocation */
 #define NET_FLUSH_BUDGET    8
 #define NET_SELFTEST_RETRIES  200
 #define NET_SELFTEST_SLEEP_MS 10
 
-/* ARP cache: small, fixed, no heap. TTL in milliseconds. */
-#define ARP_CACHE_SIZE      16
-#define ARP_ENTRY_TTL_MS    60000u
+/* ARP */
+#define ARP_CACHE_SIZE      16          /* fixed discrete cache */
+#define ARP_ENTRY_TTL_MS    60000u      /*  TTL in milliseconds */
+#define ARP_OP_REQUEST      1          /* ARP header on the wire (big-endian), 28 bytes. */
+#define ARP_OP_REPLY        2           /* ARP header on the wire (big-endian), 28 bytes. */
 
-/* e1000e driver tunables. Ring sizes are descriptors, buffers are bytes.
- * TX needs only enough ring to cover a burst; RX wants more so a slow drain
- * doesn't drop frames. 64 is the datasheet minimum for both; 16/16 works
- * on QEMU but is below spec. Bump to 64/64 if you ever see ring underruns. */
+/* Intel 82574L (e1000e family). PCI 8086:10D3.
+ * driver tunables, ring sizes are descriptors, buffers are bytes.
+ * TX needs only enough ring to cover a burst;
+ * RX wants more so a slow drain doesn't drop frames.
+ */
+
 #define E1000_VENDOR        0x8086
 #define E1000_DEVICE        0x10D3
-#define E1000_TX_RING_DESC  16u
-#define E1000_RX_RING_DESC  16u
+#define E1000_TX_RING_DESC  32u     /* bump up to 64~ if you see ring underruns, TX/RX must be equal. */
+#define E1000_RX_RING_DESC  32u
 #define E1000_TX_BUF_SIZE   2048u
 #define E1000_RX_BUF_SIZE   2048u
 
@@ -199,6 +204,7 @@ enum ext_prio {
 #define MMIO_WINDOW_BASE    0xFFFFA00000000000ull
 #define MMIO_WINDOW_SIZE    (2ull * 1024 * 1024)
 
+
 /* TCP settings
  * ref: /core/network/tcp.h, tcp.c
  */
@@ -209,6 +215,12 @@ enum ext_prio {
 #define TCP_SYNACK_MAX_RT 3u
 #define TCP_DEFAULT_ISN   0x10000000u   /* CONNECTION ISN + (uint32_t)uptime_ms(); */
 
+/* Ipv4 settings
+ * ref: /core/network/ipv4.h, ipv4.c
+ */
+
+#define ICMP_TYPE_ECHO_REPLY   0
+#define ICMP_TYPE_ECHO_REQUEST 8
 
 /* HTTP server
  * ref: /core/network/http.h
@@ -221,6 +233,8 @@ enum ext_prio {
 #define HTTP_DASHBOARD  "/boot/dashboard.html" /* html template */
 #define HTTP_R_BODY     8192u    /* API status buffer */
 #define HTTP_R_MAX      65535u   /* full response: headers + body */
+#define HTTP_HDR_RESERVE 512    /* room left in g_resp for headers */
+
 
 
 /* Fail at build */
@@ -241,5 +255,5 @@ _Static_assert((MMIO_WINDOW_SIZE & (VMM_PAGE_SIZE - 1)) == 0,"config.h: MMIO_WIN
 _Static_assert((MMIO_WINDOW_BASE  & (VMM_PAGE_SIZE - 1)) == 0,"config.h: MMIO_WINDOW_BASE must be page-aligned");
 _Static_assert(HTTP_R_BODY >= 2048,                          "config.h: HTTP_R_BODY too small for /status");
 _Static_assert(HTTP_R_MAX >= HTTP_R_BODY + 512,              "config.h: HTTP_R_MAX needs room for headers");
-
+_Static_assert(HTTP_R_MAX <= UINT16_MAX,                     "config.h: tcp_send_chunked takes a uint16_t length");
 #endif
