@@ -23,4 +23,9 @@ void ipv4_on_icmp_echo_reply(uint32_t src_ip, uint16_t seq, uint16_t id);
 /* Set by the ICMP echo-reply path; observed by net_selftest_ipv4. */
 extern volatile bool g_icmp_reply_seen;
 
+/* diagnostics */
+uint64_t ipv4_get_packets_total(void);
+uint64_t ipv4_get_dropped_total(void);
+uint64_t ipv4_get_echo_total(void);
+
 #endif

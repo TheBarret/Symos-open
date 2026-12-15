@@ -27,6 +27,9 @@ const uint8_t *arp_lookup(uint32_t ip);
 /* Insert/refresh an entry. */
 void arp_cache_put(uint32_t ip, const uint8_t *mac);
 
+/* diagnostics */
+uint64_t arp_get_requests_total(void);
+uint64_t arp_get_replies_total(void);
 void arp_cache_dump(void);
 
 #endif

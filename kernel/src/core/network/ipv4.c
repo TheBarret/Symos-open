@@ -11,6 +11,10 @@
 
 /* codebase: 0.3.0 */
 
+static uint64_t      g_ipv4_packets = 0;
+static uint64_t      g_ipv4_dropped = 0;
+static uint64_t      g_ipv4_echo = 0;
+
 /* Read big-endian. */
 static inline uint16_t be16(const uint8_t *p) {
     return (uint16_t)((p[0] << 8) | p[1]);
@@ -53,23 +57,18 @@ extern const uint8_t *arp_lookup(uint32_t ip);
 
 /*  ICMP  */
 
-#define ICMP_TYPE_ECHO_REPLY   0
-#define ICMP_TYPE_ECHO_REQUEST 8
-
 static uint16_t g_icmp_seq;
 static uint16_t g_icmp_id;
 volatile bool g_icmp_reply_seen;
 
+/* placeholder for arp selftest */
 __attribute__((weak))
 void ipv4_on_icmp_echo_reply(uint32_t src_ip, uint16_t seq, uint16_t id) {
     (void)id;
     (void)seq;
     (void)src_ip;
     g_icmp_reply_seen = true;
-    //log_write("ipv4.h: ICMP ECHO received: %u.%u.%u.%u seq=%u\n",
-    //     (unsigned)(src_ip >> 24), (unsigned)(src_ip >> 16) & 0xFF,
-    //     (unsigned)(src_ip >> 8) & 0xFF, (unsigned)(src_ip & 0xFF),
-    //     (unsigned)seq);
+    g_ipv4_echo++;
 }
 
 static void icmp_handle(const uint8_t *p, uint16_t len, uint32_t src_ip) {
@@ -79,18 +78,16 @@ static void icmp_handle(const uint8_t *p, uint16_t len, uint32_t src_ip) {
     uint16_t id   = be16(p + 4);
     uint16_t seq  = be16(p + 6);
     if (code != 0) {
-        log_write("ipv4.h: dropped packet, code != 0");
+        log_write("ipv4.h: null code, dropping...\n");
+        g_ipv4_dropped++;
         return;
     }
     if (type == ICMP_TYPE_ECHO_REPLY) {
-        //log_write("ipv4.h: ICMP ECHO send: %u.%u.%u.%u seq=%u\n",
-        //     (unsigned)(src_ip >> 24), (unsigned)(src_ip >> 16) & 0xFF,
-        //     (unsigned)(src_ip >> 8) & 0xFF, (unsigned)(src_ip & 0xFF),
-        //     (unsigned)seq);
         ipv4_on_icmp_echo_reply(src_ip, seq, id);
         return;
     }
-    log_write("ipv4.h: dropped packet, undefined type");
+    log_write("ipv4.h: undefined type, dropping...\n");
+    g_ipv4_dropped++;
 }
 
 /*  IPv4  */
@@ -126,12 +123,15 @@ void ipv4_handle(const uint8_t *p, uint16_t len, const uint8_t *src_mac) {
     switch (proto) {
         case IPV4_PROTO_ICMP:
             icmp_handle(payload, plen, src);
+            g_ipv4_packets++;
             break;
         case IPV4_PROTO_TCP:
             tcp_handle(payload, plen, src, src_mac);
+            g_ipv4_packets++;
             break;
         default:
             log_write("ipv4.h: undefined proto %u, dropping...\n", (unsigned)proto);
+            g_ipv4_dropped++;
             break;
     }
 }
@@ -177,3 +177,9 @@ bool ipv4_send_icmp_echo(uint32_t dst_ip, uint16_t seq) {
 
     return net_send(frame, sizeof frame);
 }
+
+/* diagnostics */
+
+uint64_t ipv4_get_packets_total(void) { return g_ipv4_packets; }
+uint64_t ipv4_get_dropped_total(void) { return g_ipv4_dropped; }
+uint64_t ipv4_get_echo_total(void) { return g_ipv4_echo; }

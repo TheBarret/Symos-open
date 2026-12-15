@@ -20,7 +20,7 @@
 #define TCP_ACK 0x10
 #define TCP_URG 0x20
 
-/* Wire offsets into a TCP header. */
+/* wire offsets into a TCP header */
 #define T_SRC_PORT   0
 #define T_DST_PORT   2
 #define T_SEQ        4
@@ -31,7 +31,7 @@
 #define T_URG        18
 #define T_HDR_MIN    20
 
-/* Pseudo-header fields for the TCP checksum. */
+/* Pseudo-header fields for the TCP checksum to work */
 #define TCP_PSEUDO_LEN 12   /* src IP + dst IP + 0 + proto + TCP len */
 
 static struct tcp_conn g_conn;
@@ -80,13 +80,15 @@ static uint16_t tcp_checksum(uint32_t src_ip, uint32_t dst_ip,
 
 /* frame build + send */
 
-/* Build Ethernet + IPv4 + TCP with `payload` and send it. src/dst are
- * derived from the connection and the supplied dst_mac. */
+/* Build Ethernet + IPv4 + TCP segment with `payload`,
+ * src/dst are derived from the connection and the supplied dst_mac.
+ */
 static bool tcp_send_segment(struct tcp_conn *c, uint8_t flags, const void *payload, uint16_t payload_len) {
     uint16_t tcp_len  = (uint16_t)(T_HDR_MIN + payload_len);
     uint16_t ip_len   = (uint16_t)(20 + tcp_len);
     uint16_t frame_len = (uint16_t)(14 + ip_len);
     if (frame_len > NET_FRAME_MAX) return false;
+    if (ip_len   > NET_MTU)        return false;
 
     uint8_t frame[NET_FRAME_MAX];
     memset(frame, 0, frame_len);
@@ -266,6 +268,10 @@ void tcp_handle(const uint8_t *p, uint16_t len, uint32_t src_ip, const uint8_t *
         g_conn.our_isn     = TCP_DEFAULT_ISN + (uint32_t)uptime_ms();
         g_conn.our_seq     = g_conn.our_isn;
         g_conn.rx_len      = 0;
+        /* SYN_RCVD timers start now, not inherited from the previous slot */
+        g_conn.last_active_ms  = uptime_ms();
+        g_conn.synack_sent_ms  = g_conn.last_active_ms;
+        g_conn.synack_retries  = 0;
         g_conn.state       = TCP_STATE_SYN_RCVD;
         tcp_send_segment(&g_conn, TCP_SYN | TCP_ACK, 0, 0);
         return;
@@ -284,14 +290,12 @@ void tcp_handle(const uint8_t *p, uint16_t len, uint32_t src_ip, const uint8_t *
 
     /* ESTABLISHED */
     if (g_conn.state == TCP_STATE_ESTABLISHED) {
-        //if (flags & TCP_RST) { g_conn.state = TCP_STATE_CLOSED; return; }
         if (flags & TCP_RST) { tcp_reset_slot(&g_conn); return; }
         if (flags & TCP_FIN) {
             /* ACK the FIN, then close on our side. */
             g_conn.client_seq = seq + plen + 1;
             tcp_send_segment(&g_conn, TCP_ACK, 0, 0);
             tcp_close(&g_conn);
-            //log_write("tcp.h: connection closed\n");
             return;
         }
 
@@ -312,16 +316,9 @@ void tcp_handle(const uint8_t *p, uint16_t len, uint32_t src_ip, const uint8_t *
             g_conn.last_active_ms = uptime_ms();
             tcp_send_segment(&g_conn, TCP_ACK, 0, 0);
 
-            /* Complete request? Look for \r\n\r\n. */
-            //if (g_conn.rx_len >= 4) {
-                //log_write("tcp.h: peek rx_buf[0..3]=%02x %02x %02x %02x\n",
-                //     g_conn.rx_buf[0], g_conn.rx_buf[1], g_conn.rx_buf[2], g_conn.rx_buf[3]);
-                //}
             for (uint16_t i = 0; i + 3 < g_conn.rx_len; i++) {
-
                 if (g_conn.rx_buf[i]   == '\r' && g_conn.rx_buf[i+1] == '\n' &&
                     g_conn.rx_buf[i+2] == '\r' && g_conn.rx_buf[i+3] == '\n') {
-                    //log_write("tcp.h: offloading connection (rx_len=%u)\n", g_conn.rx_len);
                     http_handle_request(&g_conn);
                     return;
                 }

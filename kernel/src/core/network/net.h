@@ -4,6 +4,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <core/version.h>
+#include <core/ext.h>
+#include <core/cmd.h>
 
 /* codebase: 0.3.0 */
 
@@ -28,5 +30,11 @@ const uint8_t *net_our_mac(void);
 void net_set_ip(uint32_t ip_host_order);
 
 void net_rx_dispatch(const uint8_t *frame, uint16_t len);
+
+/* diagnostics */
+int cmd_net_info_fn(const struct cmd_args *a);
+uint64_t net_get_frames_total(void);
+uint64_t net_get_frames_dropped(void);
+uint64_t net_get_frames_bytes(void);
 
 #endif

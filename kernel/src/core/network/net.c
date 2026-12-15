@@ -1,36 +1,92 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <lib/mem.h>
+#include <lib/measure.h>
 #include <core/version.h>
 #include <core/network/arp.h>
 #include <core/network/net.h>
 #include <core/network/e1000e.h>
 #include <core/network/ipv4.h>
+#include <core/network/http.h>
 #include <core/dev/timer.h>
 #include <core/services/loop.h>
 #include <core/services/logger.h>
 #include <core/klog.h>
+#include <core/kprintf.h>
+#include <core/ext.h>
+#include <core/cmd.h>
 
 /* codebase: 0.3.0 */
 
 static struct e1000e g_nic;
 static bool          g_ready;
 static uint32_t      g_our_ip = NET_OUR_IP;
+static uint64_t      g_frames_total = 0;
+static uint64_t      g_frames_dropped = 0;
+static uint64_t      g_frames_bytes = 0;
 static bool          g_net_task_added = false;
 
 /* dispatcher */
 void net_rx_dispatch(const uint8_t *frame, uint16_t len) {
     if (len < 14) return;
     uint16_t et = ((uint16_t)frame[12] << 8) | frame[13];
+    g_frames_total++;
+    g_frames_bytes += len;
     switch (et) {
         case 0x0806: {
             arp_handle(frame + 14, (uint16_t)(len - 14)); break;
         }
         case 0x0800: {
-           ipv4_handle(frame + 14, (uint16_t)(len - 14), frame + 6); break;
+            ipv4_handle(frame + 14, (uint16_t)(len - 14), frame + 6); break;
         }
-        default: break;
+        default:
+            g_frames_dropped++;
+            log_write("net.c: net_rx_dispatch() undefined frame format, dropping...\n");
+            break;
     }
+
+}
+
+/* diagnostics */
+
+int cmd_net_info_fn(const struct cmd_args *a) {
+    (void)a;
+    char tmp_bytes[32];
+    bytes_format_i64(tmp_bytes, sizeof(tmp_bytes), (unsigned long long)g_frames_bytes, NULL);
+    /* arp.h */
+    uint64_t tmp_arp_q = arp_get_requests_total();
+    uint64_t tmp_arp_r = arp_get_replies_total();
+    /* ipv4.h */
+    uint64_t tmp_ipv4_p = ipv4_get_packets_total();
+    uint64_t tmp_ipv4_d = ipv4_get_dropped_total();
+    uint64_t tmp_ipv4_e = ipv4_get_echo_total();
+    /* http.h */
+    uint64_t tmp_http_s = http_get_served();
+    uint64_t tmp_http_d = http_get_dropped();
+    uint64_t tmp_http_nf = http_get_notfound();
+    uint64_t tmp_http_b = http_get_badreq();
+    uint64_t tmp_http_e = http_get_error();
+
+    kprintf("Network status\n");
+    kprintf("  Driver    : %s\n", E1000_NAME);
+    kprintf("  MTU       : %u\n", (unsigned)NET_MTU);
+    kprintf("  ARP       : req=%llu/%llu, echo=%llu\n\n",
+           (unsigned long long)tmp_arp_q,
+           (unsigned long long)tmp_arp_r,
+           (unsigned long long)tmp_ipv4_e);
+    kprintf("  ┐ LAYER           ┐ PROCESSED       ┐ DROPPED\n");
+    kprintf("  └─────────────────┼─────────────────┼─────────────────┐\n");
+    kprintf("    %-17s %-17llu %-17llu\n" , "net.frames"    , (unsigned long long)g_frames_total, (unsigned long long)g_frames_dropped);
+    kprintf("    %-17s %-17s %-17s\n"     , "net.bytes"     , tmp_bytes, "-");
+    kprintf("    %-17s %-17llu %-17s\n"   , "net.arp"       , (unsigned long long)(tmp_arp_q + tmp_arp_r), "-");
+    kprintf("    %-17s %-17llu %-17llu\n" , "net.ipv4"      , (unsigned long long)tmp_ipv4_p, (unsigned long long)tmp_ipv4_d);
+    kprintf("    %-17s %-17llu %-17llu\n" , "net.http"      , (unsigned long long)tmp_http_s, (unsigned long long)tmp_http_d);
+    kprintf("  ┼─────────────────────────────────────────────────────┐\n");
+    kprintf("  └  404=%llu, 405,505=%llu, errors=%llu\n",
+           (unsigned long long)tmp_http_nf,
+           (unsigned long long)tmp_http_b,
+           (unsigned long long)tmp_http_e);
+    return 0;
 }
 
 static uint32_t net_flush(void *ctx, uint32_t budget) {
@@ -65,7 +121,7 @@ bool net_init(void) {
             .run = net_flush,
             .ctx = NULL,
             .budget = 2048,
-            .period = 10,
+            .period = NET_FLUSH_PERIOD,
             .limit_ticks = 0,
         };
         if (loop_add(&t_net_drain)) { g_net_task_added = true; }
@@ -96,3 +152,8 @@ bool net_poll(void *buf, uint16_t *len) {
 uint32_t net_our_ip(void)          { return g_our_ip; }
 const uint8_t *net_our_mac(void)   { return g_nic.mac; }
 void net_set_ip(uint32_t ip_host_order) { g_our_ip = ip_host_order; }
+
+/* diagnostics */
+uint64_t net_get_frames_total(void)   { return g_frames_total; }
+uint64_t net_get_frames_dropped(void) { return g_frames_dropped; }
+uint64_t net_get_frames_bytes(void)   { return g_frames_bytes; }

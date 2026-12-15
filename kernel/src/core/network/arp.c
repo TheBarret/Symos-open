@@ -9,11 +9,9 @@
 #include <core/kprintf.h>
 
 
-/* ARP header on the wire (big-endian), 28 bytes. */
-#define ARP_OP_REQUEST 1
-#define ARP_OP_REPLY   2
-
 static struct arp_entry g_cache[ARP_CACHE_SIZE];
+static uint64_t g_arp_requests = 0;
+static uint64_t g_arp_replies = 0;
 
 void arp_cache_put(uint32_t ip, const uint8_t *mac) {
     /* Refresh existing entry if present. */
@@ -109,20 +107,27 @@ bool arp_handle(const uint8_t *p, uint16_t len) {
         put_be32(a + 24, sender_ip);         /* tpa = requester */
 
         net_send(frame, sizeof frame);      /* need a global NIC handle */
+        g_arp_requests++;
         return true;
     }
 
     if (op == ARP_OP_REPLY) {
         arp_cache_put(sender_ip, sender_mac);
+        g_arp_replies++;
         return true;
     }
     return false;
 }
 
+/* diagnostics */
+
+uint64_t arp_get_requests_total(void) { return g_arp_requests; }
+uint64_t arp_get_replies_total(void) { return g_arp_replies; }
+
 void arp_cache_dump(void) {
     for (int i = 0; i < ARP_CACHE_SIZE; i++) {
         if (g_cache[i].valid) {
-            kprintf("arp: %u.%u.%u.%u -> %02x:%02x:%02x:%02x:%02x:%02x ttl=%llu\n",
+            kprintf("arp.h: %u.%u.%u.%u -> %02x:%02x:%02x:%02x:%02x:%02x ttl=%llu\n",
                  (unsigned)(g_cache[i].ip >> 24),
                  (unsigned)(g_cache[i].ip >> 16) & 0xFF,
                  (unsigned)(g_cache[i].ip >> 8) & 0xFF,

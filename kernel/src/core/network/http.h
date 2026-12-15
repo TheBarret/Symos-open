@@ -5,11 +5,6 @@
 
 struct tcp_conn;
 
-enum request_kind {
-    REQ_GET,
-    REQ_NOT_GET,
-    REQ_BAD
-};
 enum method {
     REQ_METHOD_GET,
     REQ_METHOD_POST,
@@ -18,5 +13,13 @@ enum method {
 
 /* Parses the request in c->rx_buf, replies and closes the connection. */
 void http_handle_request(struct tcp_conn *client);
+
+/* diagnostics */
+
+uint64_t http_get_served(void);
+uint64_t http_get_dropped(void);
+uint64_t http_get_notfound(void);
+uint64_t http_get_badreq(void);
+uint64_t http_get_error(void);
 
 #endif

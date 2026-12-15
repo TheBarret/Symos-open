@@ -25,11 +25,7 @@
 #include <core/services/mmio.h>
 #include <core/services/logger.h>
 
-/* Primitives:
- *   void *vmm_map_mmio(uint64_t phys, size_t size);   // UC mapping
- *   uint64_t pmm_virt_to_phys(const void *virt);      // virt - HHDM
- *   bool pmm_alloc_contig(size_t bytes, uint64_t *phys, void **virt);
- */
+/* Intel 82574L (e1000e family). PCI 8086:10D3. */
 
 /* codebase: 0.3.0 */
 

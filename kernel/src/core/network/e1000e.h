@@ -112,18 +112,18 @@ struct e1000e {
     bool                  rx_ready;
 };
 
-bool e1000e_init(struct e1000e *nic);
-bool e1000e_reset(struct e1000e *n);
+bool e1000e_init    (struct e1000e *nic);
+bool e1000e_reset   (struct e1000e *n);
 void e1000e_read_mac(struct e1000e *n);
-bool e1000e_tx_init(struct e1000e *n);
-bool e1000e_rx_init(struct e1000e *n);
-bool e1000e_rx_poll(struct e1000e *n, void *out, uint16_t *out_len);
-uintptr_t mmio_map_uc(uint64_t phys, size_t size);
-bool e1000e_probe(struct e1000e *n);
-bool e1000e_send(struct e1000e *n, const void *frame, uint16_t len);
-void e1000e_tx_reap(struct e1000e *n);
+bool e1000e_tx_init (struct e1000e *n);
+bool e1000e_rx_init (struct e1000e *n);
+bool e1000e_rx_poll (struct e1000e *n, void *out, uint16_t *out_len);
+bool e1000e_probe   (struct e1000e *n);
+bool e1000e_send    (struct e1000e *n, const void *frame, uint16_t len);
+void e1000e_tx_reap (struct e1000e *n);
 void e1000e_build_arp(uint8_t *f, const uint8_t *our_mac, uint32_t our_ip, uint32_t target_ip);
-bool net_selftest(void);
+
+bool net_selftest   (void);
 bool net_selftest_ipv4(void);
 
 #endif
