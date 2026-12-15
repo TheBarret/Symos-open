@@ -49,9 +49,14 @@ The kernel is currently a single-threaded, low-memory environment intended for Q
 *Caution: The kernel is not designed to be exposed on the public internet, only LAN!*  
 
 The kernel will, if `config.h` has enabled the network, launch a webserver over `http` (no ssl).  
-Browse and navigate to `http://127.0.0.1:8080/` locally or for the raw API `http://127.0.0.1:8080/status`.  
+Browse and navigate to `http://127.0.0.1:8080/`.  
 
 <img width="1909" height="996" alt="image" src="https://github.com/user-attachments/assets/759c4c13-5a3f-4491-8ba0-6ca2928eb412" />
+
+
+<img width="770" height="280" alt="image" src="https://github.com/user-attachments/assets/a2f67f55-4498-423c-9d9d-28cbb23055b2" />  
+
+*or `make run-serial` headless and pull the raw API `http://127.0.0.1:8080/status`*  
 
 
 
