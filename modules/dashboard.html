@@ -68,24 +68,24 @@ dd { overflow-wrap:anywhere; }
 
   <div class="toolbar">
     <button id="refresh">Refresh</button>
-    <button id="resetRNG">Reseed</button>
-    <button id="bus">Bus</button>
     <button id="shutdown">Shut down</button>
   </div>
 
   <main>
     <section class="panel sunken stale" id="status">
-      <h2>Subsystems (beta)</h2>
+      <h2>Sub-systems</h2>
       <div class="meter"><div><span>Heap</span><span id="heap-v">-</span></div><div class="bar"><i id="heap"></i></div></div>
       <div class="meter"><div><span>PMM frames</span><span id="pmm-v">-</span></div><div class="bar"><i id="pmm"></i></div></div>
-      <div class="meter"><div><span>Seed pool</span><span id="seed-v">-</span></div><div class="bar"><i id="seed"></i></div></div>
+      <div class="meter"><div><span>Pool</span><span id="seed-v">-</span></div><div class="bar"><i id="seed"></i></div></div>
+      <div class="meter"><div><span>Network</span><span id="net-v">-</span></div><div class="bar"><i id="net"></i></div></div>
       <dl>
+        <dt>Machine</dt><dd id="cpu">-</dd>
         <dt>Uptime</dt><dd id="uptime">-</dd>
-        <dt>Cycles</dt><dd id="passes">-</dd>
-        <dt>Tasks</dt><dd id="tasks">-</dd>
-        <dt>CPU</dt><dd id="cpu">-</dd>
-        <dt>Seed source</dt><dd id="source">-</dd>
-        <dt>rnd16 / rnd32</dt><dd id="rnd">-</dd>
+        <dt>loop.h</dt><dd id="passes">-</dd>
+        <dt>loop.h</dt><dd id="tasks">-</dd>
+        <dt>seed.h</dt><dd id="source">-</dd>
+        <dt>random.h</dt><dd id="rnd">-</dd>
+        <dt>net.h</dt><dd id="net-cnt">-</dd>
       </dl>
     </section>
     <pre class="panel sunken" id="log" tabindex="0">Press "Refresh" to fetch console snapshot.</pre>
@@ -123,20 +123,28 @@ function meter(id, value, total, label) {
 }
 
 function render(d) {
-  const { heap = {}, pmm = {}, seed = {}, loop = {}, cpu = {}, random = {} } = d;
+  const { heap = {}, pmm = {}, seed = {}, loop = {}, cpu = {}, random = {}, net = {} } = d;
   const used = heap.used || 0, total = used + (heap.free || 0);
   const frames = pmm.total || 0, taken = Math.max(0, frames - (pmm.free || 0));
-
+  // generic info
   $('title').textContent = `${d.kernel || 'symos'}-x86_64-${d.version || '?'}`;
   meter('heap', used, total, `${bytes(used)} / ${bytes(total)}`);
   meter('pmm', taken, frames, `${taken} / ${frames}`);
   meter('seed', seed.pool_avail || 0, seed.pool_cap || 0, `${seed.pool_avail ?? '-'} / ${seed.pool_cap ?? '-'}`);
+  // generic stats
   $('uptime').textContent = uptime(d.uptime_ms || 0);
   $('passes').textContent = loop.passes ?? '-';
   $('tasks').textContent = loop.tasks ?? '-';
   $('cpu').textContent = (cpu.brand || cpu.vendor || '-').trim();
+  // rnd meter
   $('source').textContent = seed.source || '-';
   $('rnd').textContent = `${random.rnd16_count ?? '-'} / ${random.rnd32_count ?? '-'}`;
+  // net meter
+  const nf = net.frames || 0, nd = net.dropped || 0;
+  //meter('net', nf - nd, nf, `${nf - nd} / ${nf}`);
+  //$('net-cnt').textContent = `${nf} / ${nd}`;
+  meter('net', nd, nf, `${nd} dropped / ${nf} accepted`);
+  $('net-cnt').textContent = `${nd}/${nf}`;
 }
 
 // The one timer: the next poll is scheduled only after this one finishes.
@@ -182,8 +190,6 @@ async function control(url, question, done) {
 }
 
 $('refresh').onclick = refreshConsole;
-$('resetRNG').onclick = () => control('/machine/resetrng', 'Reseed randomizer?', 'RNG reset');
-$('bus').onclick = () => control('/machine/bus', 'Send bus message?', 'Send');
 $('shutdown').onclick = () => control('/machine/shutdown', 'Shut down the machine?', 'Shutdown accepted');
 document.addEventListener('visibilitychange', poll);
 poll();
